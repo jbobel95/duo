@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v4';
+const CACHE = 'duo-v5';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
   './icons/favicon-64.png',
+  './icons/badge-96.png',
 ];
 
 self.addEventListener('install', e => {
@@ -44,5 +45,44 @@ self.addEventListener('fetch', e => {
       .catch(() => null);
     if (cached) { e.waitUntil(network); return cached; }
     return (await network) || new Response('Hors ligne', { status: 503 });
+  })());
+});
+
+// ------------------------------------------------------------------ notifications push
+// Charge utile envoyée par la tâche GitHub : { title, body, tag, url, items? }
+// Pour les courses, les articles des notifications successives sont regroupés en une seule.
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    let d = {};
+    try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : '' }; }
+    let body = d.body || '';
+    if (d.items && d.tag) {
+      const prev = await self.registration.getNotifications({ tag: d.tag });
+      const old = prev[0]?.data?.items || [];
+      const items = [...new Set([...old, ...d.items])];
+      d.items = items;
+      body = items.length > 6 ? items.slice(0, 6).join(', ') + ` et ${items.length - 6} autres` : items.join(', ');
+    }
+    await self.registration.showNotification(d.title || 'Duo', {
+      body,
+      icon: './icons/icon-192.png',
+      badge: './icons/badge-96.png',
+      tag: d.tag || 'duo',
+      renotify: true,
+      data: { url: d.url || './', tab: d.tab || null, items: d.items || null },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const { url = './', tab = null } = e.notification.data || {};
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of wins) {
+      c.postMessage({ type: 'open', tab });
+      if ('focus' in c) return c.focus();
+    }
+    return self.clients.openWindow(url);
   })());
 });

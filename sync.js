@@ -11,13 +11,13 @@ const LS_CFG = 'duo:cfg';
 const LS_DIRTY = 'duo:dirty';
 const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
 const API = 'https://api.github.com';
-const COLS = ['items', 'expenses'];
+const COLS = ['items', 'expenses', 'subs']; // subs = abonnements aux notifications (un par téléphone)
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 export function emptyData() {
-  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {} };
+  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {} };
 }
 
 function readJSON(key) {
@@ -34,12 +34,12 @@ function mergeMaps(x = {}, y = {}) {
 }
 
 export function merge(local, remote) {
-  return {
+  const out = {
     version: 1,
     meta: (remote.meta?.updatedAt || 0) > (local.meta?.updatedAt || 0) ? remote.meta : local.meta,
-    items: mergeMaps(local.items, remote.items),
-    expenses: mergeMaps(local.expenses, remote.expenses),
   };
+  for (const c of COLS) out[c] = mergeMaps(local[c], remote[c]);
+  return out;
 }
 
 // Empreinte stable (indépendante de l'ordre des clés) pour savoir si deux versions diffèrent.
@@ -207,7 +207,7 @@ class Store {
   schedulePush() {
     if (!this.synced) return;
     clearTimeout(this.pushTimer);
-    this.pushTimer = setTimeout(() => this.sync(), 1200);
+    this.pushTimer = setTimeout(() => this.sync(), 2500); // regroupe les changements rapprochés en un seul envoi
   }
 
   // ---- GitHub ----

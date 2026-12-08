@@ -287,7 +287,7 @@ function installCardHTML(dismissible) {
 function renderInstall() {
   const slot = $('#installSlot');
   if (!slot) return;
-  slot.innerHTML = localStorage.getItem('duo:hideInstall') ? '' : installCardHTML(true);
+  slot.innerHTML = (localStorage.getItem('duo:hideInstall') ? '' : installCardHTML(true)) + pushCardHTML();
   const ob = $('#obInstall');
   if (ob) ob.innerHTML = installCardHTML(false);
 }
@@ -298,6 +298,75 @@ document.addEventListener('click', async e => {
     installPrompt = null; renderInstall();
   }
   if (e.target.closest('[data-dismiss-install]')) { localStorage.setItem('duo:hideInstall', '1'); renderInstall(); }
+});
+
+/* ================================================================ notifications push */
+// L'abonnement de chaque téléphone est rangé dans data.json (collection `subs`).
+// Une tâche GitHub Actions du dépôt duo-data envoie les notifications à chaque modification.
+const VAPID_PUBLIC = 'BMkamFT5SlGqJ26pZlUVN5dr5D--UIK2o62LF3zFxDYEMSSm9z9PDPVrEhEbKa0QYcz_ajgmh-3f0bLdOnpACh0';
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function deviceId() {
+  let id = localStorage.getItem('duo:device');
+  if (!id) { id = uid(); localStorage.setItem('duo:device', id); }
+  return id;
+}
+const deviceLabel = () => /iphone|ipad/i.test(navigator.userAgent) ? 'iPhone'
+  : /samsung|SM-/i.test(navigator.userAgent) ? 'Samsung' : /android/i.test(navigator.userAgent) ? 'Android' : 'ordinateur';
+function b64uToBytes(s) {
+  const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+async function currentSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+function saveSub(sub) {
+  const j = sub.toJSON();
+  const id = deviceId();
+  const prev = store.get('subs', id);
+  if (prev && !prev.deleted && prev.endpoint === j.endpoint && prev.who === me()) return;
+  store.upsert('subs', { id, who: me(), endpoint: j.endpoint, keys: j.keys, device: deviceLabel() });
+}
+async function enablePush() {
+  if (!pushSupported()) {
+    throw new Error(isIOS() && !isStandalone() ? "Installe d'abord Duo sur l'écran d'accueil et ouvre-le depuis l'icône." : 'Ce navigateur ne gère pas les notifications.');
+  }
+  if (!store.synced) throw new Error('Les notifications ont besoin de la synchronisation GitHub.');
+  const perm = await Notification.requestPermission(); // doit rester le premier « await » (geste de l'utilisateur)
+  if (perm !== 'granted') throw new Error('Notifications refusées. Autorise-les dans les réglages du téléphone → Notifications → Duo.');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
+  saveSub(sub);
+}
+async function disablePush() {
+  const sub = await currentSub();
+  await sub?.unsubscribe().catch(() => {});
+  if (store.get('subs', deviceId())) store.remove('subs', deviceId());
+}
+async function refreshPush() {
+  if (!pushSupported() || Notification.permission !== 'granted' || !store.synced) return;
+  const sub = await currentSub().catch(() => null);
+  if (sub) saveSub(sub);
+}
+async function testNotification() {
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification('🔔 Duo', { body: 'Les notifications marchent sur ce téléphone !', icon: './icons/icon-192.png', badge: './icons/badge-96.png', tag: 'duo-test' });
+}
+function pushCardHTML() {
+  if (!store.synced || !pushSupported() || Notification.permission !== 'default' || localStorage.getItem('duo:hidePush')) return '';
+  return `<div class="install-card"><span class="install-ic">🔔</span><div><b>Notifications</b><br>Sois prévenu·e quand ${esc(nameOf(other(me())))} ajoute un article ou une dette.</div>
+    <button class="btn primary sm" data-push-on>Activer</button><button class="icon-btn sm" data-dismiss-push aria-label="Masquer">${ic('close')}</button></div>`;
+}
+async function turnPushOn() {
+  try { await enablePush(); toast('Notifications activées 🔔'); haptic([8, 40, 8]); }
+  catch (e) { toast(e.message, { ms: 6000 }); }
+  renderInstall();
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-push-on]')) turnPushOn();
+  if (e.target.closest('[data-dismiss-push]')) { localStorage.setItem('duo:hidePush', '1'); renderInstall(); }
 });
 
 /* ================================================================ en-tête & onglets */
@@ -740,6 +809,14 @@ function openSettings() {
       </div>
     </div>
 
+    ${gh ? `<div class="group"><h4>Notifications</h4>
+      <div class="group-card">
+        <div class="row"><span class="status-line"><span class="dot" id="pushDot"></span><span id="pushText">…</span></span></div>
+        <div class="row"><span class="muted" id="pushOther"></span></div>
+      </div>
+      <div class="stack" style="margin-top:12px" id="pushBtns"></div>
+    </div>` : ''}
+
     <div class="group"><h4>Apparence</h4>
       ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
     </div>
@@ -761,11 +838,33 @@ function openSettings() {
       };
       paint();
       off = store.on(paint);
+      const paintPush = async () => {
+        if (!$('#pushText', sheet)) return;
+        const o = other(me());
+        const theirs = store.list('subs').filter(s => s.who === o);
+        $('#pushOther', sheet).textContent = theirs.length
+          ? `${nameOf(o)} : activées (${[...new Set(theirs.map(s => s.device))].join(', ')})` : `${nameOf(o)} : pas encore activées`;
+        let state, text;
+        if (!pushSupported()) { state = 'off'; text = isIOS() && !isStandalone() ? "Installe d'abord l'app sur l'écran d'accueil" : 'Non disponible ici'; }
+        else if (Notification.permission === 'denied') { state = 'denied'; text = 'Bloquées dans les réglages du téléphone'; }
+        else {
+          const sub = await currentSub().catch(() => null);
+          state = sub && Notification.permission === 'granted' ? 'on' : 'off';
+          text = state === 'on' ? 'Activées sur ce téléphone' : 'Désactivées sur ce téléphone';
+        }
+        $('#pushDot', sheet).dataset.status = state === 'on' ? 'ok' : state === 'denied' ? 'error' : '';
+        $('#pushText', sheet).textContent = text;
+        $('#pushBtns', sheet).innerHTML = !pushSupported() || state === 'denied' ? ''
+          : state === 'on'
+            ? `<button class="btn ghost block" data-a="push-test">🔔 Tester l'affichage</button><button class="btn ghost block" data-a="push-off">Désactiver sur ce téléphone</button>`
+            : `<button class="btn primary block" data-a="push-on">🔔 Activer les notifications</button>`;
+      };
+      paintPush();
       const saveNames = () => store.setMeta({ names: { a: $('#nA', sheet).value.trim() || 'Moi', b: $('#nB', sheet).value.trim() || 'Toi' } });
       $('#nA', sheet).addEventListener('change', saveNames);
       $('#nB', sheet).addEventListener('change', saveNames);
       bindSegs(sheet, (name, v) => {
-        if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); }
+        if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); refreshPush(); }
         if (name === 'theme') { localStorage.setItem('duo:theme', v); document.documentElement.dataset.theme = v; }
       });
       sheet.addEventListener('click', async e => {
@@ -774,6 +873,9 @@ function openSettings() {
         const a = e.target.closest('[data-a]')?.dataset.a;
         if (!a) return;
         if (a === 'sync') store.sync();
+        if (a === 'push-on') { await turnPushOn(); paintPush(); }
+        if (a === 'push-off') { await disablePush(); toast('Notifications désactivées'); paintPush(); renderInstall(); }
+        if (a === 'push-test') testNotification().catch(err => toast(err.message));
         if (a === 'code') { close(); openShareCode(); }
         if (a === 'connect' || a === 'token') { close(); showOnboarding('github', { flow: 'connect' }); }
         if (a === 'logout') {
@@ -1104,7 +1206,7 @@ function startAutoSync() {
   clearInterval(pollTimer);
   if (!store.synced) return;
   store.sync();
-  pollTimer = setInterval(() => { if (document.visibilityState === 'visible') store.sync(); }, 15000);
+  pollTimer = setInterval(() => { if (document.visibilityState === 'visible') store.sync(); }, 5000);
 }
 
 function showApp() {
@@ -1113,6 +1215,7 @@ function showApp() {
   renderAll();
   renderInstall();
   startAutoSync();
+  refreshPush();
 }
 
 /* ================================================================ démarrage */
@@ -1224,6 +1327,13 @@ function init() {
     vv.addEventListener('scroll', upd);
   }
 
+  // ouverture depuis une notification (./#courses ou ./#depenses)
+  const h = location.hash.slice(1);
+  if (h === 'courses' || h === 'depenses') { tab = h; history.replaceState(null, '', location.pathname); }
+  navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data?.type === 'open' && !$('#app').hidden) { if (e.data.tab && e.data.tab !== tab) setTab(e.data.tab); store.sync(); }
+  });
+
   if (!store.cfg) showOnboarding('welcome');
   else if (!store.cfg.me) showOnboarding('who');
   else showApp();
@@ -1231,7 +1341,12 @@ function init() {
   const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
   if (dev && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !dev) {
-    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('[duo] service worker :', err));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(err => console.warn('[duo] service worker :', err));
+    // Nouvelle version publiée : proposer de recharger
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) toast('✨ Nouvelle version de Duo', { action: 'Mettre à jour', onAction: () => location.reload(), ms: 15000 });
+    });
   }
 }
 
