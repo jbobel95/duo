@@ -336,17 +336,18 @@ function renderSuggest() {
   if (document.activeElement !== input) { box.innerHTML = ''; return; }
   const q = input.value.trim().toLowerCase();
   const inList = new Set(store.list('items').filter(i => !i.done).map(i => i.name.toLowerCase()));
+  const hidden = new Set(store.data.meta.hiddenSugg || []);
   const all = Object.values(store.data.items).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const names = new Set(), out = [];
   for (const it of all) {
     const n = it.name.toLowerCase();
-    if (names.has(n) || inList.has(n)) continue;
+    if (names.has(n) || inList.has(n) || hidden.has(n)) continue;
     names.add(n);
     if (q && !n.includes(q)) continue;
     out.push(it.name);
     if (out.length >= 8) break;
   }
-  box.innerHTML = out.map(n => `<button type="button" class="chip" data-name="${esc(n)}">${ic('plus')}${esc(n)}</button>`).join('');
+  box.innerHTML = out.map(n => `<span class="chip"><button type="button" class="chip-add" data-name="${esc(n)}">${ic('plus')}${esc(n)}</button><button type="button" class="chip-x" data-hide="${esc(n)}" aria-label="Ne plus proposer ${esc(n)}">${ic('close')}</button></span>`).join('');
 }
 
 function toggleItem(li) {
@@ -414,36 +415,33 @@ function attachSwipe(container, onDelete) {
 // Un règlement : split = 'settle', payer = débiteur net, amount = montant net, entries = ids archivés.
 const seenExp = new Set();
 let firstExp = true;
+let debtView = localStorage.getItem('duo:debtView'); // 'a' | 'b' : carte affichée
+const selected = new Set(); // dettes cochées (local, non synchronisé)
 const owedOf = x => (x.split === 'half' ? Math.round(x.amount / 2) : x.amount); // compat. anciennes données
 const debtorOf = x => other(x.payer);
 const openDebts = () => store.list('expenses').filter(x => x.split !== 'settle' && !x.settled);
 
-/** > 0 : b doit à a ; < 0 : a doit à b (dettes ouvertes seulement) */
-function computeBalance() {
-  let bal = 0;
-  for (const x of openDebts()) bal += x.payer === 'a' ? owedOf(x) : -owedOf(x);
-  return bal;
-}
-const myBalance = () => (me() === 'a' ? 1 : -1) * computeBalance();
+const lastTotal = { a: 0, b: 0 }; // pour animer le montant d'une carte à l'autre
 const sumOwed = arr => arr.reduce((s, x) => s + owedOf(x), 0);
 
 function renderDepenses() {
   const open = openDebts();
-  const mb = myBalance(), o = other(me());
+  const o = other(me());
   const totals = { a: sumOwed(open.filter(x => debtorOf(x) === 'a')), b: sumOwed(open.filter(x => debtorOf(x) === 'b')) };
 
-  // Carte du haut : la compensation
-  const hero = $('#balanceHero');
-  const even = Math.abs(mb) < 1;
-  hero.classList.toggle('even', even);
-  $('#balLabel').innerHTML = even ? 'Vous êtes quittes ✨' : mb > 0 ? `${esc(nameOf(o))} te doit` : `Tu dois à ${esc(nameOf(o))}`;
-  animateMoney($('#balAmount'), Math.abs(even ? 0 : mb));
-  $('#balNote').textContent = totals.a && totals.b
-    ? `Après compensation : ${money(Math.max(totals.a, totals.b))} − ${money(Math.min(totals.a, totals.b))}`
-    : open.length ? 'Total des dettes ouvertes' : 'Aucune dette en cours';
-  $('#settleBtn').hidden = !open.length;
+  // Sélecteur de personne (moi d'abord) + une seule carte
+  if (debtView !== 'a' && debtView !== 'b') debtView = me();
+  for (const id of [...selected]) { const x = store.get('expenses', id); if (!x || x.deleted || x.settled || debtorOf(x) !== debtView) selected.delete(id); }
+  const sw = $('#debtSwitch');
+  const order = [me(), o];
+  $$('button', sw).forEach((b, k) => {
+    const w = order[k];
+    b.dataset.v = w;
+    b.classList.toggle('on', w === debtView);
+    b.innerHTML = `<span class="avatar av-${w}">${esc(initial(w))}</span><span class="ps-txt"><span class="ps-name">${w === me() ? 'Moi' : esc(nameOf(w))}</span><b>${money(totals[w])}</b></span>`;
+  });
+  sw.style.setProperty('--i', order.indexOf(debtView));
 
-  // Les deux cartes : la mienne d'abord
   const card = w => {
     const mine = open.filter(x => debtorOf(x) === w)
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
@@ -452,34 +450,41 @@ function renderDepenses() {
       seenExp.add(x.id);
       const by = x.by && x.by !== w ? ` · noté par ${x.by === me() ? 'toi' : nameOf(x.by)}` : '';
       const half = x.total ? ` · ½ de ${money(x.total)}` : x.split === 'half' ? ` · ½ de ${money(x.amount)}` : '';
-      return `<li class="dc-item ${isNew ? 'enter' : ''}" data-id="${esc(x.id)}">
+      return `<li class="dc-item ${isNew ? 'enter' : ''} ${selected.has(x.id) ? 'sel' : ''}" data-id="${esc(x.id)}">
+        <button class="dc-check" data-check="${esc(x.id)}" aria-label="Cocher">${ic('check')}</button>
         <span class="dc-ico">${catOf(x.cat).e}</span>
         <div class="dc-main"><div class="dc-title">${esc(x.title || catOf(x.cat).l)}</div><div class="dc-sub">${esc(fmtDay(x.date) + half + by)}</div></div>
         <div class="dc-amt">${money(owedOf(x))}</div></li>`;
     }).join('');
     const isMe = w === me();
+    const n = mine.length;
     return `<div class="debt-card dc-${w}">
-      <div class="dc-head">
-        <span class="avatar big av-${w}">${esc(initial(w))}</span>
-        <div class="dc-who"><b>${isMe ? 'Tu dois' : esc(nameOf(w)) + ' doit'}</b><span>à ${isMe ? esc(nameOf(other(w))) : other(w) === me() ? 'toi' : esc(nameOf(other(w)))}</span></div>
-        <div class="dc-total">${money(totals[w])}</div>
+      <div class="dc-hero">
+        <div class="dc-hero-top"><span class="avatar av-${w}">${esc(initial(w))}</span>${isMe ? `Tu dois à ${esc(nameOf(other(w)))}` : `${esc(nameOf(w))} te doit`}</div>
+        <div class="dc-hero-amount" data-v="${lastTotal[w]}">${money(lastTotal[w])}</div>
+        <div class="dc-hero-sub">${n ? `${n} dette${n > 1 ? 's' : ''} en cours` : 'Rien en cours ✨'}</div>
       </div>
-      ${rows ? `<ul class="dc-list">${rows}</ul>` : `<p class="dc-empty">${isMe ? 'Tu ne dois rien' : esc(nameOf(w)) + ' ne doit rien'} ✨</p>`}
+      ${rows ? `<div class="dc-tools"><span>${selected.size ? `${selected.size} cochée${selected.size > 1 ? 's' : ''}` : 'Coche ce qui a été payé'}</span>
+        <button class="text-btn" data-selall>${selected.size === mine.length ? 'Tout décocher' : 'Tout cocher'}</button></div>
+        <ul class="dc-list">${rows}</ul>` : `<p class="dc-empty">${isMe ? 'Tu ne dois rien' : esc(nameOf(w)) + ' ne doit rien'} ✨</p>`}
+      ${selected.size ? `<button class="dc-pay" data-pay>${ic('check')} Valider le paiement · ${money(sumOwed(mine.filter(x => selected.has(x.id))))}</button>` : ''}
       <button class="dc-add" data-add="${w}">${ic('plus')} ${isMe ? 'Noter ce que je dois' : 'Noter ce que ' + esc(nameOf(w)) + ' doit'}</button>
     </div>`;
   };
-  $('#debtCards').innerHTML = card(me()) + card(o);
+  $('#debtCards').innerHTML = card(debtView);
+  animateMoney($('.dc-hero-amount'), totals[debtView]);
+  lastTotal.a = totals.a; lastTotal.b = totals.b;
 
   // Historique des règlements
   const settles = store.list('expenses').filter(x => x.split === 'settle')
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
   $('#historyList').innerHTML = settles.length ? `
-    <div class="section-head"><h2>Règlements <span>${settles.length}</span></h2></div>
+    <div class="section-head"><h2>Paiements <span>${settles.length}</span></h2></div>
     <ul class="list">${settles.map(s => {
       const n = (s.entries || []).length;
-      const what = s.amount ? `${s.payer === me() ? 'Tu as remboursé' : nameOf(s.payer) + ' a remboursé'} ${money(s.amount)}` : 'Compensé, rien à rembourser';
+      const what = s.amount ? `${s.payer === me() ? 'Tu as payé' : nameOf(s.payer) + ' a payé'} ${money(s.amount)}` : 'Remis à zéro';
       return `<li class="exp settle" data-settle="${esc(s.id)}"><span class="exp-ico">🤝</span>
-        <div class="exp-main"><div class="exp-title">${esc(what)}</div><div class="exp-sub">${esc(fmtDay(s.date))} · ${n} dette${n > 1 ? 's' : ''} archivée${n > 1 ? 's' : ''}</div></div>
+        <div class="exp-main"><div class="exp-title">${esc(what)}</div><div class="exp-sub">${esc(fmtDay(s.date))} · ${n} dette${n > 1 ? 's' : ''} payée${n > 1 ? 's' : ''}</div></div>
         <div class="exp-right"><div class="exp-imp neu">Voir</div></div></li>`;
     }).join('')}</ul>` : '';
   firstExp = false;
@@ -572,44 +577,21 @@ function openDebtSheet(x, debtor) {
   });
 }
 
-function openSettleSheet() {
-  const open = openDebts();
-  if (!open.length) return;
-  const mb = myBalance();
-  const net = Math.abs(mb);
-  const debtor = mb > 0 ? other(me()) : me();
-  const creditor = other(debtor);
-  const html = `
-    <div class="sheet-head"><h3>Tout régler</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
-    ${net >= 1 ? `
-    <div class="settle-visual">
-      <div class="person"><span class="avatar big av-${debtor}">${esc(initial(debtor))}</span>${esc(nameOf(debtor))}</div>
-      <div class="flow">${ic('arrow')}</div>
-      <div class="person"><span class="avatar big av-${creditor}">${esc(initial(creditor))}</span>${esc(nameOf(creditor))}</div>
-    </div>
-    <div class="settle-amount">${money(net)}</div>
-    <p class="hint center">${debtor === me() ? `Tu rembourses ${esc(nameOf(creditor))}` : `${esc(nameOf(debtor))} te rembourse`} (virement, cash, Payconiq…)</p>`
-    : `<div class="big-emoji">⚖️</div><p class="hint center">Vos dettes s'annulent : personne ne doit rien à l'autre.</p>`}
-    <p class="warn center">Les ${open.length} dette${open.length > 1 ? 's' : ''} en cours ser${open.length > 1 ? 'ont' : 'a'} archivée${open.length > 1 ? 's' : ''} et les deux cartes repartent à zéro.</p>
-    <div class="sheet-actions"><button class="btn primary" data-save>${net >= 1 ? "C'est remboursé" : 'Remettre à zéro'}</button></div>`;
-  openSheet(html, {
-    onMount(sheet, close) {
-      $('[data-save]', sheet).addEventListener('click', () => {
-        const sid = uid();
-        store.upsert('expenses', {
-          id: sid, title: 'Règlement', amount: net >= 1 ? net : 0, payer: debtor, split: 'settle', cat: 'settle',
-          date: todayISO(), by: me(), entries: open.map(x => x.id),
-        });
-        store.patchMany('expenses', open.map(x => ({ id: x.id, settled: sid })));
-        close();
-        haptic([10, 50, 10, 50, 20]);
-        setTimeout(() => {
-          confetti();
-          toast('Vous êtes quittes ✨', { action: 'Annuler', onAction: () => undoSettle(sid) });
-        }, 250);
-      });
-    },
+function validatePayment() {
+  const items = [...selected].map(id => store.get('expenses', id))
+    .filter(x => x && !x.deleted && !x.settled && debtorOf(x) === debtView);
+  if (!items.length) return;
+  const amount = sumOwed(items);
+  const sid = uid();
+  store.upsert('expenses', {
+    id: sid, title: 'Paiement', amount, payer: debtView, split: 'settle', cat: 'settle',
+    date: todayISO(), by: me(), entries: items.map(x => x.id), partial: true,
   });
+  store.patchMany('expenses', items.map(x => ({ id: x.id, settled: sid })));
+  selected.clear();
+  haptic([10, 50, 10, 50, 20]);
+  if (!openDebts().length) confetti();
+  toast(`Paiement de ${money(amount)} validé ✓`, { action: 'Annuler', onAction: () => undoSettle(sid) });
 }
 
 function undoSettle(sid) {
@@ -627,16 +609,16 @@ function openSettleDetail(sid) {
     <div class="dc-main"><div class="dc-title">${esc(x.title)}</div><div class="dc-sub">${esc(nameOf(debtorOf(x)))} devait · ${esc(fmtDay(x.date))}</div></div>
     <div class="dc-amt">${money(owedOf(x))}</div></li>`;
   openSheet(`
-    <div class="sheet-head"><h3>Règlement du ${esc(fmtDay(s.date))}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
-    <p class="muted" style="margin:0 0 12px">${s.amount ? `${esc(nameOf(s.payer))} a remboursé <b>${money(s.amount)}</b> à ${esc(nameOf(other(s.payer)))}.` : 'Les dettes se compensaient.'}</p>
+    <div class="sheet-head"><h3>Paiement du ${esc(fmtDay(s.date))}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <p class="muted" style="margin:0 0 12px">${esc(nameOf(s.payer))} a payé <b>${money(s.amount)}</b> à ${esc(nameOf(other(s.payer)))}.</p>
     <ul class="dc-list boxed">${items.map(line).join('') || '<p class="dc-empty">Aucune dette liée</p>'}</ul>
-    <div class="sheet-actions"><button class="btn ghost danger block" data-undo>Annuler ce règlement</button></div>`, {
+    <div class="sheet-actions"><button class="btn ghost danger block" data-undo>Annuler ce paiement</button></div>`, {
     onMount(sheet, close) {
       $('[data-undo]', sheet).addEventListener('click', () => {
-        if (!confirm('Annuler ce règlement ? Les dettes reviennent dans les cartes.')) return;
+        if (!confirm('Annuler ce paiement ? Les dettes reviennent dans la carte.')) return;
         undoSettle(sid);
         close();
-        toast('Règlement annulé');
+        toast('Paiement annulé');
       });
     },
   });
@@ -951,11 +933,12 @@ function announce(incoming) {
   const added = incoming.filter(x => x.col === 'items' && !x.prev && live(x)).map(x => x.rec.name);
   const checked = incoming.filter(x => x.col === 'items' && x.prev && !x.prev.done && x.rec.done && live(x)).length;
   const exps = incoming.filter(x => x.col === 'expenses' && !x.prev && live(x));
-  const settledNow = incoming.some(x => x.col === 'expenses' && x.rec.split === 'settle' && !x.prev && live(x));
   const msgs = [];
   if (added.length) msgs.push(`${who} a ajouté : ${added.slice(0, 3).join(', ')}${added.length > 3 ? ` +${added.length - 3}` : ''}`);
   if (checked) msgs.push(`${who} a mis ${checked} article${checked > 1 ? 's' : ''} dans le panier`);
-  if (settledNow) msgs.push(`${who} a tout réglé : les compteurs sont à zéro ✨`);
+  for (const x of incoming.filter(x => x.col === 'expenses' && x.rec.split === 'settle' && !x.prev && live(x))) {
+    msgs.push(`${who} a validé un paiement de ${money(x.rec.amount)}`);
+  }
   for (const x of exps.filter(x => x.rec.split !== 'settle').slice(0, 2)) {
     const d = other(x.rec.payer);
     msgs.push(`${who} a noté : ${x.rec.title} · ${d === me() ? 'tu dois' : nameOf(d) + ' doit'} ${money(owedOf(x.rec))}`);
@@ -1025,7 +1008,18 @@ function init() {
   input.addEventListener('input', renderSuggest);
   input.addEventListener('blur', () => setTimeout(renderSuggest, 180));
   $('#suggest').addEventListener('click', e => {
-    const c = e.target.closest('.chip');
+    const x = e.target.closest('[data-hide]');
+    if (x) {
+      const n = x.dataset.hide.toLowerCase();
+      const prev = store.data.meta.hiddenSugg || [];
+      store.setMeta({ hiddenSugg: [...new Set([...prev, n])] });
+      haptic(8);
+      input.focus();
+      renderSuggest();
+      toast(`« ${x.dataset.hide} » ne sera plus proposé`, { action: 'Annuler', onAction: () => store.setMeta({ hiddenSugg: (store.data.meta.hiddenSugg || []).filter(h => h !== n) }) });
+      return;
+    }
+    const c = e.target.closest('.chip-add');
     if (!c) return;
     addItem(c.dataset.name);
     input.focus();
@@ -1047,8 +1041,20 @@ function init() {
   });
 
   // dépenses
-  $('#settleBtn').addEventListener('click', () => openSettleSheet());
+  bindSegs($('#debtSwitch'), (name, v) => {
+    debtView = v; localStorage.setItem('duo:debtView', v); selected.clear();
+    renderDepenses();
+    const c = $('.debt-card'); c?.classList.add(v === me() ? 'slide-l' : 'slide-r');
+  });
   $('#debtCards').addEventListener('click', e => {
+    const chk = e.target.closest('[data-check]');
+    if (chk) { const id = chk.dataset.check; selected.has(id) ? selected.delete(id) : selected.add(id); haptic(6); return renderDepenses(); }
+    if (e.target.closest('[data-selall]')) {
+      const mine = openDebts().filter(x => debtorOf(x) === debtView);
+      if (selected.size === mine.length) selected.clear(); else mine.forEach(x => selected.add(x.id));
+      haptic(6); return renderDepenses();
+    }
+    if (e.target.closest('[data-pay]')) return validatePayment();
     const add = e.target.closest('[data-add]');
     if (add) { haptic(6); return openDebtSheet(null, add.dataset.add); }
     const li = e.target.closest('.dc-item');
@@ -1084,7 +1090,9 @@ function init() {
   else if (!store.cfg.me) showOnboarding('who');
   else showApp();
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
+  if (dev && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
+  if ('serviceWorker' in navigator && location.protocol !== 'file:' && !dev) {
     navigator.serviceWorker.register('./sw.js').catch(err => console.warn('[duo] service worker :', err));
   }
 }

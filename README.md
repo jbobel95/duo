@@ -3,8 +3,9 @@
 Web app installable (PWA) pour iPhone et Samsung :
 
 - **Courses** : liste partagée, quantités (« 2 avocats », « café x3 »), cocher d'un geste, glisser vers la gauche pour supprimer, « Annuler », suggestions des articles déjà achetés.
-- **Dépenses** : qui a avancé quoi (moitié-moitié ou tout pour l'autre), solde en direct (« Léa te doit 14,40 € »), bouton « Régler », historique par mois.
-- **Synchro** : les données sont dans un fichier `data.json` d'un **dépôt GitHub privé**. Chaque téléphone garde une copie locale, donc l'app marche aussi hors ligne. Les changements partent dès que le réseau revient. Quand l'app est ouverte, elle vérifie toutes les 15 s s'il y a du nouveau et affiche « 🔔 Léa a ajouté : Lait ».
+- **Dépenses** : un sélecteur « Moi / Piline » affiche la carte de la personne choisie, avec ce qu'elle doit à l'autre (pas de compensation entre les deux). On coche les dettes payées puis « Valider le paiement ». Option « dépense partagée » (÷ 2). Historique des paiements, annulable.
+- **Suggestions** : les articles déjà achetés sont proposés ; le × d'une suggestion la masque pour toujours.
+- **Synchro** : les données sont dans un fichier `data.json` d'un **dépôt GitHub privé**. Chaque téléphone garde une copie locale, donc l'app marche aussi hors ligne. Les changements partent dès que le réseau revient. Quand l'app est ouverte, elle vérifie toutes les 15 s s'il y a du nouveau et affiche « 🔔 Piline a ajouté : Lait ».
 - Thème clair / sombre / auto, animations, vibrations légères (Android).
 
 ## Fichiers
