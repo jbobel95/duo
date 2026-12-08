@@ -58,6 +58,66 @@ const other = w => (w === 'a' ? 'b' : 'a');
 const nameOf = w => store.data.meta.names?.[w] || (w === 'a' ? 'Moi' : 'Toi');
 const initial = w => (nameOf(w)[0] || '?').toUpperCase();
 
+/* ================================================================ avatars rigolos */
+const AVATARS = [
+  { id: 'dino', m: '🦖', a: '🩲', l: 'Dino en slip' },
+  { id: 'pingouin', m: '🐧', a: '🎩', l: 'Pingouin chic' },
+  { id: 'chat', m: '🐱', a: '🎧', l: 'Chat DJ' },
+  { id: 'licorne', m: '🦄', a: '🎉', l: 'Licorne fêtarde' },
+  { id: 'avocat', m: '🥑', a: '💪', l: 'Avocat musclé' },
+  { id: 'paresseux', m: '🦥', a: '☕', l: 'Paresseux caféiné' },
+  { id: 'pizza', m: '🍕', a: '🚀', l: 'Pizza astronaute' },
+  { id: 'grenouille', m: '🐸', a: '👑', l: 'Grenouille royale' },
+  { id: 'banane', m: '🍌', a: '🕶️', l: 'Banane stylée' },
+  { id: 'poulpe', m: '🐙', a: '💕', l: 'Poulpe câlin' },
+  { id: 'patate', m: '🥔', a: '🏖️', l: 'Patate en vacances' },
+  { id: 'raton', m: '🦝', a: '🍪', l: 'Raton voleur de cookies' },
+  { id: 'fantome', m: '👻', a: '🍩', l: 'Fantôme gourmand' },
+  { id: 'tortue', m: '🐢', a: '⚡', l: 'Tortue turbo' },
+  { id: 'cochon', m: '🐷', a: '🛁', l: 'Cochon au bain' },
+  { id: 'alien', m: '👽', a: '🌮', l: 'Alien taco' },
+  { id: 'loutre', m: '🦦', a: '🧣', l: 'Loutre frileuse' },
+  { id: 'croissant', m: '🥐', a: '😎', l: 'Croissant trop cool' },
+  { id: 'chien', m: '🐶', a: '🍝', l: 'Chien spaghetti' },
+  { id: 'panda', m: '🐼', a: '🎸', l: 'Panda rockeur' },
+  { id: 'poussin', m: '🐥', a: '🛹', l: 'Poussin skateur' },
+  { id: 'hamster', m: '🐹', a: '🍿', l: 'Hamster cinéphile' },
+  { id: 'escargot', m: '🐌', a: '🏎️', l: 'Escargot pilote' },
+  { id: 'brocoli', m: '🥦', a: '🎤', l: 'Brocoli chanteur' },
+];
+const avatarById = id => AVATARS.find(x => x.id === id);
+const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
+/** Pastille d'avatar d'une personne (ou d'un avatar précis avec avId). */
+function av(w, cls = '', avId) {
+  const A = avatarById(avId || store.data.meta.avatars?.[w]);
+  if (!A) return `<span class="avatar av-${w} ${cls}">${esc(initial(w))}</span>`;
+  return `<span class="avatar emo av-${w} ${cls}" title="${esc(A.l)}"><i>${A.m}</i><b>${A.a}</b></span>`;
+}
+const avatarGrid = (w, cur) => `<div class="av-grid">${AVATARS.map(A =>
+  `<button type="button" class="av-opt ${A.id === cur ? 'on' : ''}" data-av="${A.id}">${av(w, 'big', A.id)}<span>${esc(A.l)}</span></button>`).join('')}</div>`;
+function bindAvatarGrid(root, onPick) {
+  $('.av-grid', root).addEventListener('click', e => {
+    const b = e.target.closest('.av-opt'); if (!b) return;
+    $$('.av-opt', root).forEach(x => x.classList.toggle('on', x === b));
+    haptic(6);
+    onPick(b.dataset.av);
+  });
+}
+
+function openAvatarPicker(w) {
+  openSheet(`
+    <div class="sheet-head"><h3>${w === me() ? 'Ton icône' : 'Icône de ' + esc(nameOf(w))}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    ${avatarGrid(w, store.data.meta.avatars?.[w])}`, {
+    onMount(sheet, close) {
+      bindAvatarGrid(sheet, id => {
+        store.setMeta({ avatars: { ...(store.data.meta.avatars || {}), [w]: id } });
+        setTimeout(close, 220);
+        toast(`${avatarById(id).m} ${avatarById(id).l} !`);
+      });
+    },
+  });
+}
+
 /* ================================================================ toasts, feuilles, segments */
 function toast(msg, { action, onAction, ms = 4200 } = {}) {
   const t = document.createElement('div');
@@ -309,7 +369,7 @@ function renderCourses() {
         <span class="check">${ic('check')}</span>
         <span class="item-name">${esc(it.name)}</span>
         ${it.qty > 1 ? `<span class="qty">×${it.qty}</span>` : ''}
-        <span class="avatar av-${by}" title="Ajouté par ${esc(nameOf(by))}">${esc(initial(by))}</span>
+        ${av(by)}
       </div></li>`;
   };
 
@@ -438,7 +498,7 @@ function renderDepenses() {
     const w = order[k];
     b.dataset.v = w;
     b.classList.toggle('on', w === debtView);
-    b.innerHTML = `<span class="avatar av-${w}">${esc(initial(w))}</span><span class="ps-txt"><span class="ps-name">${w === me() ? 'Moi' : esc(nameOf(w))}</span><b>${money(totals[w])}</b></span>`;
+    b.innerHTML = `${av(w)}<span class="ps-txt"><span class="ps-name">${w === me() ? 'Moi' : esc(nameOf(w))}</span><b>${money(totals[w])}</b></span>`;
   });
   sw.style.setProperty('--i', order.indexOf(debtView));
 
@@ -460,7 +520,7 @@ function renderDepenses() {
     const n = mine.length;
     return `<div class="debt-card dc-${w}">
       <div class="dc-hero">
-        <div class="dc-hero-top"><span class="avatar av-${w}">${esc(initial(w))}</span>${isMe ? `Tu dois à ${esc(nameOf(other(w)))}` : `${esc(nameOf(w))} te doit`}</div>
+        <div class="dc-hero-top">${av(w)}${isMe ? `Tu dois à ${esc(nameOf(other(w)))}` : `${esc(nameOf(w))} te doit`}</div>
         <div class="dc-hero-amount" data-v="${lastTotal[w]}">${money(lastTotal[w])}</div>
         <div class="dc-hero-sub">${n ? `${n} dette${n > 1 ? 's' : ''} en cours` : 'Rien en cours ✨'}</div>
       </div>
@@ -633,9 +693,10 @@ function openSettings() {
 
     <div class="group"><h4>Vous deux</h4>
       <div class="group-card">
-        <label class="row"><span class="row-l"><span class="avatar av-a">${esc(initial('a'))}</span>Prénom 1</span><input id="nA" value="${esc(store.data.meta.names.a)}" maxlength="20"></label>
-        <label class="row"><span class="row-l"><span class="avatar av-b">${esc(initial('b'))}</span>Prénom 2</span><input id="nB" value="${esc(store.data.meta.names.b)}" maxlength="20"></label>
+        <div class="row"><button class="av-edit" data-avedit="a" aria-label="Changer l'icône">${av('a', 'mid')}</button><input id="nA" value="${esc(store.data.meta.names.a)}" maxlength="20" aria-label="Prénom 1"></div>
+        <div class="row"><button class="av-edit" data-avedit="b" aria-label="Changer l'icône">${av('b', 'mid')}</button><input id="nB" value="${esc(store.data.meta.names.b)}" maxlength="20" aria-label="Prénom 2"></div>
       </div>
+      <p class="foot" style="margin-top:8px;text-align:left;padding-left:4px">Touche une icône pour la changer ✏️</p>
       <div class="field-label">Sur ce téléphone, c'est…</div>
       ${seg('me', [{ v: 'a', l: esc(nameOf('a')) }, { v: 'b', l: esc(nameOf('b')) }], me())}
     </div>
@@ -683,6 +744,8 @@ function openSettings() {
         if (name === 'theme') { localStorage.setItem('duo:theme', v); document.documentElement.dataset.theme = v; }
       });
       sheet.addEventListener('click', async e => {
+        const ae = e.target.closest('[data-avedit]');
+        if (ae) { close(); openAvatarPicker(ae.dataset.avedit); return; }
         const a = e.target.closest('[data-a]')?.dataset.a;
         if (!a) return;
         if (a === 'sync') store.sync();
@@ -721,7 +784,7 @@ function openShareCode() {
 }
 
 /* ================================================================ accueil / configuration */
-const ob = { flow: null, names: { a: '', b: '' } };
+const ob = { flow: null, names: { a: '', b: '' }, avatar: null };
 
 function showOnboarding(step, opts = {}) {
   Object.assign(ob, opts);
@@ -743,17 +806,37 @@ const OB = {
     <h1 class="ob-title">Duo</h1>
     <p class="ob-sub">Vos courses et vos comptes, à deux.<br>Synchronisés, simples, jolis.</p>
     <div class="stack">
-      <button class="btn primary block" data-go="names" data-flow="create">Créer notre espace</button>
+      <button class="btn primary block" data-go="profile" data-flow="create">Créer notre espace</button>
       <button class="btn ghost block" data-go="join">J'ai un code de ma moitié</button>
-      <button class="link-btn" data-go="names" data-flow="local">Essayer sans synchronisation</button>
+      <button class="link-btn" data-go="profile" data-flow="local">Essayer sans synchronisation</button>
     </div>`,
 
-  names: () => `
-    ${backBtn('welcome')}
-    <h2 class="ob-h">Vous êtes qui ?</h2>
-    <p class="ob-p">Les prénoms servent à savoir qui a ajouté quoi et qui doit combien.</p>
+  profile: () => {
+    const w = ob.flow === 'join' ? me() : 'a';
+    ob.avatar ||= store.data.meta.avatars?.[w] || randomAvatar();
+    const name = ob.flow === 'join' ? store.data.meta.names?.[w] || '' : ob.names.a;
+    return `
+    ${backBtn(ob.flow === 'join' ? 'who' : 'welcome')}
+    <h2 class="ob-h">Ton profil</h2>
+    <p class="ob-p">Ton prénom et ton icône. Elle apparaîtra à côté de ce que tu ajoutes.</p>
+    <div class="profile-preview" id="pfPreview">${av(w, 'huge', ob.avatar)}<span id="pfLabel">${esc(avatarById(ob.avatar).l)}</span></div>
     <div class="stack">
-      <input class="field" id="obA" placeholder="Ton prénom" maxlength="20" autocomplete="given-name" value="${esc(ob.names.a)}">
+      <input class="field" id="obA" placeholder="Ton prénom" maxlength="20" autocomplete="given-name" value="${esc(name)}">
+    </div>
+    <div class="field-label">Choisis ton icône</div>
+    ${avatarGrid(w, ob.avatar)}
+    <div class="sticky-cta">
+      <p class="error-msg" id="obErr"></p>
+      <button class="btn primary block" data-next>Continuer ${ic('arrow')}</button>
+    </div>`;
+  },
+
+  partner: () => `
+    ${backBtn('profile')}
+    <h2 class="ob-h">Et ta moitié ?</h2>
+    <p class="ob-p">Son prénom suffit : elle ou il choisira sa propre icône en rejoignant l'espace.</p>
+    <div class="duo-preview">${av('a', 'huge', ob.avatar)}<span class="heart">💞</span><span class="avatar av-b huge mystery">?</span></div>
+    <div class="stack">
       <input class="field" id="obB" placeholder="Prénom de ta moitié" maxlength="20" value="${esc(ob.names.b)}">
       <p class="error-msg" id="obErr"></p>
       <button class="btn primary block" data-next>Continuer ${ic('arrow')}</button>
@@ -762,7 +845,7 @@ const OB = {
   github: () => {
     const prev = store.cfg?.mode === 'github' ? store.cfg.repo : '';
     return `
-    ${ob.flow === 'connect' ? `<button class="back-btn" data-cancel>${ic('back')} Annuler</button>` : backBtn('names')}
+    ${ob.flow === 'connect' ? `<button class="back-btn" data-cancel>${ic('back')} Annuler</button>` : backBtn('partner')}
     <h2 class="ob-h">Votre dépôt GitHub</h2>
     <p class="ob-p">Vos données seront rangées dans un fichier <code>data.json</code> d'un dépôt <b>privé</b>.</p>
     <ol class="steps-list">
@@ -807,7 +890,7 @@ const OB = {
     <h2 class="ob-h center">Qui es-tu ?</h2>
     <p class="ob-p center">Sur ce téléphone, tu es…</p>
     <div class="who">
-      ${['a', 'b'].map(w => `<button data-who="${w}"><span class="avatar big av-${w}">${esc(initial(w))}</span>${esc(nameOf(w))}</button>`).join('')}
+      ${['a', 'b'].map(w => `<button data-who="${w}">${av(w, 'big')}${esc(nameOf(w))}</button>`).join('')}
     </div>`,
 };
 
@@ -826,25 +909,54 @@ const OB_BIND = {
     });
   },
 
-  names(root) {
-    $('[data-go]', root).onclick = () => showOnboarding('welcome');
+  profile(root) {
+    const w = ob.flow === 'join' ? me() : 'a';
+    $('[data-go]', root).onclick = () => showOnboarding(ob.flow === 'join' ? 'who' : 'welcome');
+    bindAvatarGrid(root, id => {
+      ob.avatar = id;
+      const p = $('#pfPreview', root);
+      p.innerHTML = `${av(w, 'huge', id)}<span id="pfLabel">${esc(avatarById(id).l)}</span>`;
+      p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump');
+    });
     const next = () => {
-      const a = $('#obA', root).value.trim(), b = $('#obB', root).value.trim();
-      if (!a || !b) { $('#obErr', root).textContent = 'Il faut les deux prénoms 🙂'; shake($('.stack', root)); return; }
-      ob.names = { a: cap(a), b: cap(b) };
+      const name = cap($('#obA', root).value.trim());
+      if (!name) { $('#obErr', root).textContent = 'Ton prénom ? 🙂'; shake($('#obA', root)); $('#obA', root).focus(); return; }
+      if (ob.flow === 'join') {
+        store.setMeta({
+          names: { ...store.data.meta.names, [w]: name },
+          avatars: { ...(store.data.meta.avatars || {}), [w]: ob.avatar },
+        });
+        finishOnboarding();
+        setTimeout(confetti, 300);
+      } else {
+        ob.names.a = name;
+        showOnboarding('partner');
+      }
+    };
+    $('[data-next]', root).onclick = next;
+    $('#obA', root).addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+  },
+
+  partner(root) {
+    $('[data-go]', root).onclick = () => showOnboarding('profile');
+    const next = () => {
+      const b = cap($('#obB', root).value.trim());
+      if (!b) { $('#obErr', root).textContent = 'Il faut son prénom 🙂'; shake($('#obB', root)); return; }
+      ob.names.b = b;
       if (ob.flow === 'local') {
         store.saveCfg({ mode: 'local', me: 'a' });
-        store.setMeta({ names: ob.names });
+        store.setMeta({ names: ob.names, avatars: { a: ob.avatar } });
         finishOnboarding();
+        setTimeout(confetti, 300);
       } else showOnboarding('github');
     };
     $('[data-next]', root).onclick = next;
     $('#obB', root).addEventListener('keydown', e => { if (e.key === 'Enter') next(); });
-    if (!ob.names.a) $('#obA', root).focus();
+    if (!ob.names.b) $('#obB', root).focus();
   },
 
   github(root) {
-    $('[data-go]', root)?.addEventListener('click', () => showOnboarding('names'));
+    $('[data-go]', root)?.addEventListener('click', () => showOnboarding('partner'));
     $('[data-cancel]', root)?.addEventListener('click', () => finishOnboarding());
     const btn = $('[data-next]', root);
     btn.onclick = async () => {
@@ -859,7 +971,7 @@ const OB_BIND = {
         await testRepo(repo, token);
         const prevMe = store.cfg?.me || 'a';
         store.saveCfg({ mode: 'github', repo, token, path: 'data.json', me: prevMe });
-        if (ob.flow === 'create') store.setMeta({ names: ob.names });
+        if (ob.flow === 'create') store.setMeta({ names: ob.names, avatars: { ...(store.data.meta.avatars || {}), a: ob.avatar } });
         await store.sync();
         if (store.status === 'error') throw new Error(store.error);
         haptic([8, 40, 8]);
@@ -913,8 +1025,9 @@ const OB_BIND = {
       const b = e.target.closest('[data-who]');
       if (!b) return;
       store.saveCfg({ ...store.cfg, me: b.dataset.who });
-      finishOnboarding();
-      setTimeout(confetti, 300);
+      ob.flow = 'join';
+      ob.avatar = null;
+      showOnboarding('profile');
     });
   },
 };

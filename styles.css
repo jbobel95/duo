@@ -619,3 +619,43 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ---------------------------------------------------------------- avatars rigolos */
+.avatar.emo { position: relative; overflow: visible; }
+.avatar.emo i { font-style: normal; font-size: 1.5em; line-height: 1; transform: translateY(.04em); }
+.avatar.emo b {
+  position: absolute; right: -.35em; bottom: -.3em; font-size: 1em; line-height: 1;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .35)); transform: rotate(-8deg);
+}
+.avatar.mid { width: 40px; height: 40px; font-size: 16px; border-radius: 14px; }
+.avatar.huge { width: 112px; height: 112px; font-size: 44px; border-radius: 36px; box-shadow: 0 24px 50px -20px rgba(0, 0, 0, .6); }
+.dc-hero-top .avatar.emo { background: rgba(255, 255, 255, .25); }
+
+.av-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.av-opt {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 4px 10px; border-radius: 20px;
+  background: var(--card); border: 1.5px solid var(--line); transition: transform .3s var(--spring), border-color .2s, background .2s;
+}
+.av-opt .avatar.big { width: 52px; height: 52px; font-size: 21px; border-radius: 18px; }
+.av-opt span:last-child { font-size: 11px; font-weight: 700; line-height: 1.2; text-align: center; color: var(--muted); min-height: 2.4em; }
+.av-opt:active { transform: scale(.92); }
+.av-opt.on { border-color: var(--a2); background: color-mix(in srgb, var(--a2) 14%, transparent); transform: translateY(-3px); }
+.av-opt.on span:last-child { color: var(--text); }
+
+.profile-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 4px 0 20px; }
+.profile-preview > span:last-child { font-size: 15px; font-weight: 800; color: var(--muted); }
+.profile-preview.bump .avatar { animation: bump .5s var(--spring); }
+@keyframes bump { 0% { transform: scale(.7) rotate(-12deg); } 100% { transform: none; } }
+.duo-preview { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 24px; }
+.duo-preview .avatar.huge { width: 92px; height: 92px; font-size: 36px; border-radius: 30px; }
+.duo-preview .heart { font-size: 30px; animation: bob 2.4s ease-in-out infinite; }
+.avatar.mystery { font-size: 40px !important; opacity: .85; }
+.sticky-cta {
+  position: sticky; bottom: calc(var(--sab) * -1 - 28px); margin: 18px -24px -28px; padding: 14px 24px calc(var(--sab) + 24px);
+  background: linear-gradient(180deg, transparent, var(--bg) 35%);
+}
+.sticky-cta .error-msg { margin-bottom: 8px; }
+.av-edit { flex: none; border-radius: 14px; transition: transform .25s var(--spring); }
+.av-edit:active { transform: scale(.9); }
+.row .av-edit + input { text-align: left; color: var(--text); font-weight: 600; }
+.item-body .avatar { width: 30px; height: 30px; font-size: 13px; border-radius: 11px; }
