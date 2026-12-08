@@ -659,3 +659,5 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 .av-edit:active { transform: scale(.9); }
 .row .av-edit + input { text-align: left; color: var(--text); font-weight: 600; }
 .item-body .avatar { width: 30px; height: 30px; font-size: 13px; border-radius: 11px; }
+.avatar.svgav { overflow: hidden; }
+.avatar.svgav svg { width: 92%; height: 92%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .25)); }

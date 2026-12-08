@@ -60,7 +60,7 @@ const initial = w => (nameOf(w)[0] || '?').toUpperCase();
 
 /* ================================================================ avatars rigolos */
 const AVATARS = [
-  { id: 'dino', m: '🦖', a: '🩲', l: 'Dino en slip' },
+  { id: 'dino', svg: 'boxerDino', l: 'Boxer à dinos' },
   { id: 'pingouin', m: '🐧', a: '🎩', l: 'Pingouin chic' },
   { id: 'chat', m: '🐱', a: '🎧', l: 'Chat DJ' },
   { id: 'licorne', m: '🦄', a: '🎉', l: 'Licorne fêtarde' },
@@ -86,11 +86,36 @@ const AVATARS = [
   { id: 'brocoli', m: '🥦', a: '🎤', l: 'Brocoli chanteur' },
 ];
 const avatarById = id => AVATARS.find(x => x.id === id);
+
+// Illustrations maison (SVG). `ID` est remplacé par un identifiant unique à chaque rendu.
+const SVG_AV = {
+  boxerDino: `<svg viewBox="0 0 64 64" aria-hidden="true">
+    <defs><clipPath id="ID"><path d="M7 21h50l2.6 24.5a2.2 2.2 0 0 1-2.2 2.5H37.2a2.2 2.2 0 0 1-2.1-1.7L32 33l-3.1 13.3a2.2 2.2 0 0 1-2.1 1.7H6.6a2.2 2.2 0 0 1-2.2-2.5z"/></clipPath></defs>
+    <path d="M7 21h50l2.6 24.5a2.2 2.2 0 0 1-2.2 2.5H37.2a2.2 2.2 0 0 1-2.1-1.7L32 33l-3.1 13.3a2.2 2.2 0 0 1-2.1 1.7H6.6a2.2 2.2 0 0 1-2.2-2.5z" fill="#bfe3ff" stroke="#24507a" stroke-width="2.2" stroke-linejoin="round"/>
+    <g clip-path="url(#ID)" font-size="9" text-anchor="middle" dominant-baseline="central">
+      <circle cx="12" cy="26" r="1.5" fill="#8cc8f5"/><circle cx="51" cy="27" r="1.5" fill="#8cc8f5"/><circle cx="19" cy="42" r="1.3" fill="#8cc8f5"/><circle cx="47" cy="41" r="1.3" fill="#8cc8f5"/>
+      <circle cx="30" cy="27" r="1.1" fill="#ffd166"/><circle cx="56" cy="36" r="1" fill="#ffd166"/><circle cx="9" cy="37" r="1" fill="#ff8fab"/><circle cx="40" cy="26" r="1" fill="#ff8fab"/>
+      <text x="20" y="27.5" transform="rotate(-12 20 27.5)">🦖</text>
+      <text x="44" y="31" transform="rotate(10 44 31)">🦕</text>
+      <text x="14" y="38" transform="rotate(8 14 38)">🦕</text>
+      <text x="50" y="43" font-size="7" transform="rotate(-10 50 43)">🦖</text>
+      <text x="25" y="42.5" font-size="6.5">🦖</text>
+      <text x="38" y="40" font-size="6.5" transform="rotate(14 38 40)">🦕</text>
+    </g>
+    <path d="M32 22.5v9.5" stroke="#24507a" stroke-width="1.5" stroke-linecap="round" opacity=".5"/>
+    <path d="M6.2 44.2h22.3M35.5 44.2h22.3" stroke="#3b82c4" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="5.5" y="12.5" width="53" height="9.5" rx="3.5" fill="#3b82c4" stroke="#24507a" stroke-width="2.2"/>
+    <path d="M9.5 17.2h13M41.5 17.2h13" stroke="#d6ecff" stroke-width="1.3" stroke-dasharray="2.6 2.2" stroke-linecap="round"/>
+    <text x="32" y="17.6" font-size="5" font-weight="900" fill="#fff" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" letter-spacing=".4">RAWR</text>
+  </svg>`,
+};
+let svgSeq = 0;
 const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
 /** Pastille d'avatar d'une personne (ou d'un avatar précis avec avId). */
 function av(w, cls = '', avId) {
   const A = avatarById(avId || store.data.meta.avatars?.[w]);
   if (!A) return `<span class="avatar av-${w} ${cls}">${esc(initial(w))}</span>`;
+  if (A.svg) return `<span class="avatar svgav av-${w} ${cls}" title="${esc(A.l)}">${SVG_AV[A.svg].replace(/ID/g, 'svgav' + ++svgSeq)}</span>`;
   return `<span class="avatar emo av-${w} ${cls}" title="${esc(A.l)}"><i>${A.m}</i><b>${A.a}</b></span>`;
 }
 const avatarGrid = (w, cur) => `<div class="av-grid">${AVATARS.map(A =>
@@ -112,7 +137,7 @@ function openAvatarPicker(w) {
       bindAvatarGrid(sheet, id => {
         store.setMeta({ avatars: { ...(store.data.meta.avatars || {}), [w]: id } });
         setTimeout(close, 220);
-        toast(`${avatarById(id).m} ${avatarById(id).l} !`);
+        toast(`${avatarById(id).m || '🩲'} ${avatarById(id).l} !`);
       });
     },
   });
