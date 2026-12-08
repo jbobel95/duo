@@ -9,6 +9,7 @@
 const LS_DATA = 'duo:data';
 const LS_CFG = 'duo:cfg';
 const LS_DIRTY = 'duo:dirty';
+const LS_NOTIF = 'duo:notif';
 const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
 const API = 'https://api.github.com';
 const COLS = ['items', 'expenses', 'subs']; // subs = abonnements aux notifications (un par téléphone)
@@ -139,6 +140,10 @@ class Store {
     this.listeners = new Set();
     this.queue = Promise.resolve();
     this.pushTimer = null;
+    this.notifyPending = localStorage.getItem(LS_NOTIF) === '1'; // un ajout mérite une notification chez l'autre
+    this.lastActivity = Date.now(); // dernier changement (ici ou chez l'autre) : règle le rythme des vérifications
+    this.rate = null; // { remaining, limit, reset } d'après les en-têtes GitHub
+    this.pausedUntil = 0; // limite GitHub atteinte : on attend la remise à zéro
   }
 
   get synced() { return this.cfg?.mode === 'github' && !!this.cfg.token; }
@@ -150,6 +155,7 @@ class Store {
   persist() {
     localStorage.setItem(LS_DATA, JSON.stringify(this.data));
     localStorage.setItem(LS_DIRTY, this.dirty ? '1' : '0');
+    localStorage.setItem(LS_NOTIF, this.notifyPending ? '1' : '0');
   }
   saveCfg(cfg) {
     this.cfg = cfg;
@@ -170,6 +176,7 @@ class Store {
   upsert(col, rec) {
     const now = Date.now();
     const prev = this.data[col][rec.id];
+    if (col !== 'subs' && (!prev || prev.deleted)) this.notifyPending = true;
     this.data[col][rec.id] = { ...prev, ...rec, deleted: false, createdAt: prev?.createdAt ?? rec.createdAt ?? now, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }
@@ -191,6 +198,7 @@ class Store {
   }
   restore(col, recs) {
     const now = Date.now();
+    if (col !== 'subs') this.notifyPending = true;
     for (const r of [].concat(recs)) this.data[col][r.id] = { ...r, deleted: false, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }
@@ -200,6 +208,7 @@ class Store {
   }
   changed() {
     this.dirty = true;
+    this.lastActivity = Date.now();
     this.persist();
     this.emit('data');
     this.schedulePush();
@@ -211,6 +220,19 @@ class Store {
   }
 
   // ---- GitHub ----
+  readRate(res) {
+    const rem = res.headers.get('X-RateLimit-Remaining');
+    if (rem == null) return;
+    this.rate = { remaining: +rem, limit: +(res.headers.get('X-RateLimit-Limit') || 5000), reset: +(res.headers.get('X-RateLimit-Reset') || 0) * 1000 };
+    if (this.rate.remaining <= 0 && this.rate.reset) this.pausedUntil = this.rate.reset;
+  }
+  rateLimited(res) {
+    if (res.status !== 403 && res.status !== 429) return false;
+    if (res.headers.get('X-RateLimit-Remaining') !== '0' && !res.headers.get('Retry-After')) return false;
+    const retry = +res.headers.get('Retry-After') || 0;
+    this.pausedUntil = retry ? Date.now() + retry * 1000 : (this.rate?.reset || Date.now() + 60_000);
+    return true;
+  }
   url() {
     const path = (this.cfg.path || 'data.json').split('/').map(encodeURIComponent).join('/');
     return `${API}/repos/${this.cfg.repo}/contents/${path}`;
@@ -224,6 +246,11 @@ class Store {
   }
   async _sync() {
     if (!navigator.onLine) { this.setStatus('offline'); return; }
+    if (Date.now() < this.pausedUntil) {
+      const at = new Date(this.pausedUntil).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' });
+      this.setStatus('error', `Limite GitHub atteinte : reprise automatique à ${at}. Tes changements sont gardés sur le téléphone.`);
+      return;
+    }
     this.setStatus('syncing');
     try {
       await this.pull();
@@ -243,7 +270,9 @@ class Store {
     let res;
     try { res = await fetch(this.url(), { headers: h, cache: 'no-store' }); }
     catch { throw offlineError(); }
-    if (res.status === 304) return 'unchanged';
+    this.readRate(res);
+    if (res.status === 304) return 'unchanged'; // ne compte pas dans la limite GitHub
+    if (this.rateLimited(res)) throw new Error('Limite GitHub atteinte, nouvel essai plus tard.');
     if (res.status === 404) {
       // Le fichier n'existe pas encore : on le créera au prochain envoi.
       this.sha = null; this.etag = null; this.dirty = true;
@@ -268,7 +297,7 @@ class Store {
     this.data = merged;
     this.dirty = signature(merged) !== signature(remote);
     this.persist();
-    if (signature(merged) !== before) this.emit('data');
+    if (signature(merged) !== before) { this.lastActivity = Date.now(); this.emit('data'); }
     if (incoming.length) this.emit('incoming', incoming);
     return 'updated';
   }
@@ -278,7 +307,8 @@ class Store {
       prune(this.data);
       const who = this.data.meta.names?.[this.cfg.me] || 'Duo';
       const body = {
-        message: `Duo : mise à jour (${who})`,
+        // « [notif] » : la tâche GitHub ne se lance que pour ces commits (économise les minutes gratuites)
+        message: `Duo : mise à jour (${who})${this.notifyPending ? ' [notif]' : ''}`,
         content: toB64(JSON.stringify(this.data, null, 1)),
       };
       if (this.sha) body.sha = this.sha;
@@ -290,11 +320,14 @@ class Store {
           body: JSON.stringify(body),
         });
       } catch { throw offlineError(); }
+      this.readRate(res);
+      if (this.rateLimited(res)) throw new Error('Limite GitHub atteinte, nouvel essai plus tard.');
       if (res.ok) {
         const j = await res.json();
         this.sha = j.content.sha;
         this.etag = null;
         this.dirty = false;
+        this.notifyPending = false;
         this.persist();
         return;
       }

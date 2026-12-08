@@ -798,7 +798,8 @@ function openSettings() {
     <div class="group"><h4>Synchronisation</h4>
       <div class="group-card">
         <div class="row"><span class="status-line"><span class="dot" id="stDot"></span><span id="stText"></span></span></div>
-        ${gh ? `<div class="row"><span class="muted">Dépôt</span><span class="mono">${ic('github')} ${esc(store.cfg.repo)}</span></div>` : ''}
+        ${gh ? `<div class="row"><span class="muted">Dépôt</span><span class="mono">${ic('github')} ${esc(store.cfg.repo)}</span></div>
+        <div class="row"><span class="muted">Requêtes GitHub</span><span class="mono" id="rateText">—</span></div>` : ''}
       </div>
       <div class="stack" style="margin-top:12px">
         ${gh ? `
@@ -835,6 +836,8 @@ function openSettings() {
         $('#stDot', sheet).dataset.status = s;
         $('#stText', sheet).textContent = s === 'error' ? store.error || STATUS.error
           : s === 'ok' ? `Synchronisé ${timeAgo(store.lastSync)}` : STATUS[s];
+        const r = store.rate, rt = $('#rateText', sheet);
+        if (rt && r) rt.textContent = `${r.remaining.toLocaleString('fr-BE')} / ${r.limit.toLocaleString('fr-BE')} restantes`;
       };
       paint();
       off = store.on(paint);
@@ -1202,11 +1205,24 @@ function scheduleRender(reason) {
 }
 
 let pollTimer = null, lastErr = null;
+// Rythme des vérifications : rapide quand ça bouge, plus lent au repos, et prudent si la limite GitHub approche.
+// (Une vérification sans nouveauté reçoit « 304 » de GitHub et ne compte pas dans les 5 000 requêtes/heure.)
+function nextPollDelay() {
+  const idle = Date.now() - store.lastActivity;
+  let d = idle < 2 * 60_000 ? 5_000 : idle < 10 * 60_000 ? 15_000 : 30_000;
+  const r = store.rate;
+  if (r && r.remaining < 300) d = Math.max(d, 120_000);
+  else if (r && r.remaining < 1000) d = Math.max(d, 30_000);
+  return d;
+}
 function startAutoSync() {
-  clearInterval(pollTimer);
+  clearTimeout(pollTimer);
   if (!store.synced) return;
-  store.sync();
-  pollTimer = setInterval(() => { if (document.visibilityState === 'visible') store.sync(); }, 5000);
+  const loop = async () => {
+    if (document.visibilityState === 'visible') await store.sync();
+    pollTimer = setTimeout(loop, nextPollDelay());
+  };
+  loop();
 }
 
 function showApp() {
@@ -1315,7 +1331,9 @@ function init() {
   });
 
   // synchro au retour dans l'app / au retour du réseau
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); renderHeader(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync(); renderHeader(); }
+  });
   window.addEventListener('online', () => store.sync());
   window.addEventListener('offline', () => store.synced && store.setStatus('offline'));
 
