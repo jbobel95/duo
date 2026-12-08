@@ -779,7 +779,9 @@ function openSettleDetail(sid) {
 }
 
 /* ================================================================ réglages */
+let widgetJS = null; // chargé à l'avance : sur iPhone, copier doit se faire tout de suite au toucher
 function openSettings() {
+  if (!widgetJS) fetch('widget-iphone.js', { cache: 'no-store' }).then(r => (r.ok ? r.text() : null)).then(t => { widgetJS = t; }).catch(() => {});
   const gh = store.synced;
   const theme = localStorage.getItem('duo:theme') || 'auto';
   const html = `
@@ -816,6 +818,13 @@ function openSettings() {
         <div class="row"><span class="muted" id="pushOther"></span></div>
       </div>
       <div class="stack" style="margin-top:12px" id="pushBtns"></div>
+    </div>` : ''}
+
+    ${gh ? `<div class="group"><h4>Widget sur l'écran d'accueil</h4>
+      <div class="group-card"><div class="row"><span class="muted" style="line-height:1.5">
+        <b>iPhone</b> : installe l'app gratuite <b>Scriptable</b>, copie le script ci-dessous, colle-le dans un nouveau script Scriptable, lance-le une fois, puis ajoute un widget Scriptable (petit, moyen ou grand).<br>
+        <b>Samsung</b> : appui long sur l'icône Duo → raccourcis « Ajouter », « Courses », « Dépenses ».</span></div></div>
+      <div class="stack" style="margin-top:12px"><button class="btn ghost block" data-a="widget">${ic('copy')} Copier le script du widget iPhone</button></div>
     </div>` : ''}
 
     <div class="group"><h4>Apparence</h4>
@@ -880,6 +889,11 @@ function openSettings() {
         if (a === 'push-off') { await disablePush(); toast('Notifications désactivées'); paintPush(); renderInstall(); }
         if (a === 'push-test') testNotification().catch(err => toast(err.message));
         if (a === 'code') { close(); openShareCode(); }
+        if (a === 'widget') {
+          if (!widgetJS) { toast('Chargement du script… réessaie dans une seconde'); return; }
+          if (await copyText(widgetJS)) { haptic(); toast('Script copié ✓ Colle-le dans Scriptable'); }
+          else toast('Copie impossible : ouvre ' + location.origin + location.pathname + 'widget-iphone.js');
+        }
         if (a === 'connect' || a === 'token') { close(); showOnboarding('github', { flow: 'connect' }); }
         if (a === 'logout') {
           const msg = gh ? 'Déconnecter ce téléphone ? Les données restent dans votre dépôt GitHub ; il suffira de recoller le code pour revenir.'
@@ -1348,15 +1362,27 @@ function init() {
   }
 
   // ouverture depuis une notification (./#courses ou ./#depenses)
+  // et depuis les raccourcis de l'icône (Android) : #ajouter ouvre la liste, prête à taper
+  let wantAdd = false;
   const h = location.hash.slice(1);
-  if (h === 'courses' || h === 'depenses') { tab = h; history.replaceState(null, '', location.pathname); }
+  if (h === 'courses' || h === 'depenses' || h === 'ajouter') {
+    tab = h === 'depenses' ? 'depenses' : 'courses'; wantAdd = h === 'ajouter';
+    history.replaceState(null, '', location.pathname);
+  }
+  window.addEventListener('hashchange', () => {
+    const t = location.hash.slice(1);
+    if (!['courses', 'depenses', 'ajouter'].includes(t) || $('#app').hidden) return;
+    history.replaceState(null, '', location.pathname);
+    setTab(t === 'depenses' ? 'depenses' : 'courses');
+    if (t === 'ajouter') setTimeout(() => $('#addInput')?.focus(), 350);
+  });
   navigator.serviceWorker?.addEventListener('message', e => {
     if (e.data?.type === 'open' && !$('#app').hidden) { if (e.data.tab && e.data.tab !== tab) setTab(e.data.tab); store.sync(); }
   });
 
   if (!store.cfg) showOnboarding('welcome');
   else if (!store.cfg.me) showOnboarding('who');
-  else showApp();
+  else { showApp(); if (wantAdd) setTimeout(() => $('#addInput')?.focus(), 400); }
 
   const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
   if (dev && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
