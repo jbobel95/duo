@@ -1,0 +1,313 @@
+// sync.js — données locales + synchronisation via un fichier JSON dans un dépôt GitHub privé.
+//
+// Principe : chaque téléphone garde une copie complète des données (localStorage).
+// Chaque enregistrement porte un `updatedAt` ; à la synchro on fusionne la copie locale
+// et celle de GitHub enregistrement par enregistrement (le plus récent gagne), puis on
+// renvoie le résultat si GitHub n'est pas à jour. Les suppressions sont des « pierres
+// tombales » (deleted: true), effacées pour de bon après 30 jours.
+
+const LS_DATA = 'duo:data';
+const LS_CFG = 'duo:cfg';
+const LS_DIRTY = 'duo:dirty';
+const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
+const API = 'https://api.github.com';
+const COLS = ['items', 'expenses'];
+
+export const uid = () =>
+  (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+export function emptyData() {
+  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {} };
+}
+
+function readJSON(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+function mergeMaps(x = {}, y = {}) {
+  const out = { ...x };
+  for (const [id, r] of Object.entries(y)) {
+    const l = out[id];
+    if (!l || (r.updatedAt || 0) > (l.updatedAt || 0)) out[id] = r;
+  }
+  return out;
+}
+
+export function merge(local, remote) {
+  return {
+    version: 1,
+    meta: (remote.meta?.updatedAt || 0) > (local.meta?.updatedAt || 0) ? remote.meta : local.meta,
+    items: mergeMaps(local.items, remote.items),
+    expenses: mergeMaps(local.expenses, remote.expenses),
+  };
+}
+
+// Empreinte stable (indépendante de l'ordre des clés) pour savoir si deux versions diffèrent.
+function signature(d) {
+  const parts = [`m:${d.meta?.updatedAt || 0}`];
+  for (const c of COLS) for (const [id, r] of Object.entries(d[c] || {})) parts.push(`${c}:${id}:${r.updatedAt || 0}`);
+  return parts.sort().join('|');
+}
+
+function prune(d) {
+  const now = Date.now();
+  for (const c of COLS) for (const [id, r] of Object.entries(d[c])) {
+    if (r.deleted && now - (r.updatedAt || 0) > TOMBSTONE_TTL) delete d[c][id];
+  }
+  return d;
+}
+
+// Base64 <-> UTF-8 (l'API GitHub transporte le contenu des fichiers en base64)
+export function toB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+export function fromB64(b64) {
+  const bin = atob(b64.replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+const ghHeaders = token => ({
+  Authorization: `Bearer ${token}`,
+  Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': '2022-11-28',
+});
+
+function offlineError() {
+  return Object.assign(new Error('Pas de connexion internet.'), { offline: true });
+}
+
+async function apiError(res) {
+  let msg = '';
+  try { msg = (await res.json()).message || ''; } catch {}
+  if (res.status === 401) return new Error('Jeton GitHub invalide ou expiré. Mets-le à jour dans Réglages.');
+  if (res.status === 403 && /rate limit/i.test(msg)) return new Error('Trop de requêtes vers GitHub, réessaie dans quelques minutes.');
+  if (res.status === 403) return new Error("Le jeton n'a pas le droit d'écrire dans ce dépôt (permission « Contents : Read and write »).");
+  if (res.status === 404) return new Error('Dépôt introuvable avec ce jeton.');
+  return new Error(`GitHub a répondu ${res.status}${msg ? ' : ' + msg : ''}.`);
+}
+
+export function normalizeRepo(input) {
+  let s = String(input || '').trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  const m = s.match(/github\.com[/:]([^/\s]+\/[^/\s]+)/i);
+  if (m) s = m[1];
+  return /^[\w.-]+\/[\w.-]+$/.test(s) ? s : null;
+}
+
+export async function testRepo(repo, token) {
+  let res;
+  try { res = await fetch(`${API}/repos/${repo}`, { headers: ghHeaders(token), cache: 'no-store' }); }
+  catch { throw offlineError(); }
+  if (res.status === 401) throw new Error('Jeton invalide ou expiré.');
+  if (res.status === 403 || res.status === 404)
+    throw new Error("Dépôt introuvable avec ce jeton. Vérifie le nom du dépôt et que le jeton a bien accès à ce dépôt.");
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json();
+  if (!j.private)
+    throw new Error('Ce dépôt est public : tout le monde pourrait lire vos données. Rends-le privé ou utilise un autre dépôt.');
+  return j;
+}
+
+// Code de configuration à transmettre à sa moitié (contient le dépôt et le jeton).
+export const encodeCfg = c => 'DUO-' + toB64(JSON.stringify({ r: c.repo, t: c.token, p: c.path || 'data.json' }));
+export function decodeCfg(s) {
+  s = String(s || '').trim().replace(/\s/g, '');
+  if (!s.startsWith('DUO-')) throw new Error('Ce code ne ressemble pas à un code Duo (il commence par « DUO- »).');
+  try {
+    const o = JSON.parse(fromB64(s.slice(4)));
+    if (!o.r || !o.t) throw 0;
+    return { repo: o.r, token: o.t, path: o.p || 'data.json' };
+  } catch { throw new Error('Code incomplet ou abîmé. Recopie-le en entier.'); }
+}
+
+class Store {
+  constructor() {
+    this.data = readJSON(LS_DATA) || emptyData();
+    for (const c of COLS) this.data[c] ||= {};
+    this.data.meta ||= emptyData().meta;
+    this.cfg = readJSON(LS_CFG); // { mode: 'github'|'local', repo, token, path, me: 'a'|'b' }
+    this.dirty = localStorage.getItem(LS_DIRTY) === '1';
+    this.sha = null;
+    this.etag = null;
+    this.status = 'idle';
+    this.error = null;
+    this.lastSync = null;
+    this.listeners = new Set();
+    this.queue = Promise.resolve();
+    this.pushTimer = null;
+  }
+
+  get synced() { return this.cfg?.mode === 'github' && !!this.cfg.token; }
+
+  on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  emit(reason, payload) { for (const fn of this.listeners) fn(reason, payload); }
+  setStatus(s, err = null) { this.status = s; this.error = err; this.emit('status'); }
+
+  persist() {
+    localStorage.setItem(LS_DATA, JSON.stringify(this.data));
+    localStorage.setItem(LS_DIRTY, this.dirty ? '1' : '0');
+  }
+  saveCfg(cfg) {
+    this.cfg = cfg;
+    if (cfg) localStorage.setItem(LS_CFG, JSON.stringify(cfg));
+    else localStorage.removeItem(LS_CFG);
+    this.sha = null; this.etag = null;
+    this.emit('status');
+  }
+  reset() {
+    localStorage.removeItem(LS_DATA); localStorage.removeItem(LS_DIRTY); localStorage.removeItem(LS_CFG);
+    this.data = emptyData(); this.cfg = null; this.dirty = false; this.sha = null; this.etag = null;
+  }
+
+  // ---- lecture / écriture locales ----
+  list(col) { return Object.values(this.data[col]).filter(r => !r.deleted); }
+  get(col, id) { return this.data[col][id]; }
+  // `eb` = « edited by » : qui a fait la dernière modification (pour prévenir l'autre).
+  upsert(col, rec) {
+    const now = Date.now();
+    const prev = this.data[col][rec.id];
+    this.data[col][rec.id] = { ...prev, ...rec, deleted: false, createdAt: prev?.createdAt ?? rec.createdAt ?? now, updatedAt: now, eb: this.cfg?.me };
+    this.changed();
+  }
+  remove(col, id) {
+    const r = this.data[col][id];
+    if (!r) return;
+    this.data[col][id] = { ...r, deleted: true, updatedAt: Date.now(), eb: this.cfg?.me };
+    this.changed();
+  }
+  removeMany(col, ids) {
+    const now = Date.now();
+    for (const id of ids) if (this.data[col][id]) this.data[col][id] = { ...this.data[col][id], deleted: true, updatedAt: now, eb: this.cfg?.me };
+    this.changed();
+  }
+  patchMany(col, patches) {
+    const now = Date.now();
+    for (const p of patches) if (this.data[col][p.id]) this.data[col][p.id] = { ...this.data[col][p.id], ...p, updatedAt: now, eb: this.cfg?.me };
+    this.changed();
+  }
+  restore(col, recs) {
+    const now = Date.now();
+    for (const r of [].concat(recs)) this.data[col][r.id] = { ...r, deleted: false, updatedAt: now, eb: this.cfg?.me };
+    this.changed();
+  }
+  setMeta(patch) {
+    this.data.meta = { ...this.data.meta, ...patch, updatedAt: Date.now() };
+    this.changed();
+  }
+  changed() {
+    this.dirty = true;
+    this.persist();
+    this.emit('data');
+    this.schedulePush();
+  }
+  schedulePush() {
+    if (!this.synced) return;
+    clearTimeout(this.pushTimer);
+    this.pushTimer = setTimeout(() => this.sync(), 1200);
+  }
+
+  // ---- GitHub ----
+  url() {
+    const path = (this.cfg.path || 'data.json').split('/').map(encodeURIComponent).join('/');
+    return `${API}/repos/${this.cfg.repo}/contents/${path}`;
+  }
+
+  /** Une seule synchro à la fois. */
+  sync() {
+    if (!this.synced) return Promise.resolve();
+    this.queue = this.queue.then(() => this._sync());
+    return this.queue;
+  }
+  async _sync() {
+    if (!navigator.onLine) { this.setStatus('offline'); return; }
+    this.setStatus('syncing');
+    try {
+      await this.pull();
+      if (this.dirty) await this.push();
+      this.lastSync = Date.now();
+      this.setStatus('ok');
+    } catch (e) {
+      console.warn('[duo] synchro :', e);
+      this.setStatus(e.offline ? 'offline' : 'error', e.message);
+    }
+  }
+
+  /** @returns {'notfound'|'unchanged'|'updated'} */
+  async pull(force = false) {
+    const h = ghHeaders(this.cfg.token);
+    if (this.etag && !force) h['If-None-Match'] = this.etag;
+    let res;
+    try { res = await fetch(this.url(), { headers: h, cache: 'no-store' }); }
+    catch { throw offlineError(); }
+    if (res.status === 304) return 'unchanged';
+    if (res.status === 404) {
+      // Le fichier n'existe pas encore : on le créera au prochain envoi.
+      this.sha = null; this.etag = null; this.dirty = true;
+      return 'notfound';
+    }
+    if (!res.ok) throw await apiError(res);
+    const json = await res.json();
+    this.etag = res.headers.get('ETag');
+    this.sha = json.sha;
+    let remote;
+    try { remote = JSON.parse(fromB64(json.content)); }
+    catch { throw new Error('Le fichier de données sur GitHub est illisible.'); }
+    for (const c of COLS) remote[c] ||= {};
+    // Ce qui arrive de l'autre téléphone (pour afficher « Lucie a ajouté … »)
+    const incoming = [];
+    for (const c of COLS) for (const [id, r] of Object.entries(remote[c])) {
+      const l = this.data[c][id];
+      if ((!l || (r.updatedAt || 0) > (l.updatedAt || 0)) && r.eb && r.eb !== this.cfg.me) incoming.push({ col: c, rec: r, prev: l });
+    }
+    const before = signature(this.data);
+    const merged = merge(this.data, remote);
+    this.data = merged;
+    this.dirty = signature(merged) !== signature(remote);
+    this.persist();
+    if (signature(merged) !== before) this.emit('data');
+    if (incoming.length) this.emit('incoming', incoming);
+    return 'updated';
+  }
+
+  async push() {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      prune(this.data);
+      const who = this.data.meta.names?.[this.cfg.me] || 'Duo';
+      const body = {
+        message: `Duo : mise à jour (${who})`,
+        content: toB64(JSON.stringify(this.data, null, 1)),
+      };
+      if (this.sha) body.sha = this.sha;
+      let res;
+      try {
+        res = await fetch(this.url(), {
+          method: 'PUT',
+          headers: { ...ghHeaders(this.cfg.token), 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      } catch { throw offlineError(); }
+      if (res.ok) {
+        const j = await res.json();
+        this.sha = j.content.sha;
+        this.etag = null;
+        this.dirty = false;
+        this.persist();
+        return;
+      }
+      if (res.status === 409 || res.status === 422) {
+        // Quelqu'un a écrit entre-temps : on relit, on fusionne, on réessaie.
+        await this.pull(true);
+        if (!this.dirty) return;
+        continue;
+      }
+      throw await apiError(res);
+    }
+    throw new Error('Conflit de synchronisation, réessaie dans un instant.');
+  }
+}
+
+export const store = new Store();

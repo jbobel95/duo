@@ -1,0 +1,1092 @@
+import { store, uid, encodeCfg, decodeCfg, testRepo, normalizeRepo } from './sync.js';
+
+/* ================================================================ outils */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eurFmt = new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' });
+const money = c => eurFmt.format((c || 0) / 100);
+const haptic = (p = 8) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const todayISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const parseAmount = s => { const n = parseFloat(String(s).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? Math.round(n * 100) : 0; };
+const fmtDay = iso => new Date(iso + 'T12:00').toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' });
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const fmtMonth = key => cap(new Date(key + '-01T12:00').toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' }));
+const timeAgo = t => {
+  if (!t) return 'jamais';
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 10) return "à l'instant";
+  if (s < 60) return `il y a ${s} s`;
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  return new Date(t).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' });
+};
+
+const P = {
+  cart: '<path d="M3 4h2l2.3 10.6a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 1.9-1.5L20.5 8H6.1"/><circle cx="10" cy="20" r="1.2"/><circle cx="17" cy="20" r="1.2"/>',
+  wallet: '<path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2.5"/><path d="M3 6a2 2 0 0 0 2 2h14a2 2 0 0 1 2 2v2.5h-4a2 2 0 0 0 0 4h4"/>',
+  sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  sync: '<path d="M20 11a8 8 0 0 0-14.4-4.6L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.4 4.6L20 16"/><path d="M20 20v-4h-4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"/>',
+  share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M15 6l-6 6 6 6"/>',
+  github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
+};
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+const CATS = [
+  { id: 'courses', e: '🛒', l: 'Courses' },
+  { id: 'resto', e: '🍽️', l: 'Resto' },
+  { id: 'maison', e: '🏠', l: 'Maison' },
+  { id: 'transport', e: '🚗', l: 'Transport' },
+  { id: 'sortie', e: '🎉', l: 'Sorties' },
+  { id: 'voyage', e: '✈️', l: 'Voyage' },
+  { id: 'sante', e: '💊', l: 'Santé' },
+  { id: 'cadeau', e: '🎁', l: 'Cadeau' },
+  { id: 'autre', e: '✨', l: 'Autre' },
+];
+const catOf = id => CATS.find(c => c.id === id) || CATS[CATS.length - 1];
+
+/* ================================================================ personnes */
+const me = () => store.cfg?.me || 'a';
+const other = w => (w === 'a' ? 'b' : 'a');
+const nameOf = w => store.data.meta.names?.[w] || (w === 'a' ? 'Moi' : 'Toi');
+const initial = w => (nameOf(w)[0] || '?').toUpperCase();
+
+/* ================================================================ toasts, feuilles, segments */
+function toast(msg, { action, onAction, ms = 4200 } = {}) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  $('#toasts').appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  const kill = () => { t.classList.remove('show'); setTimeout(() => t.remove(), 350); };
+  const timer = setTimeout(kill, ms);
+  if (action) t.querySelector('button').onclick = () => { clearTimeout(timer); haptic(); onAction(); kill(); };
+  return kill;
+}
+
+function openSheet(html, { onMount, onClose } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sheet-wrap';
+  wrap.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${html}</div>`;
+  $('#layer').appendChild(wrap);
+  document.body.classList.add('no-scroll');
+  const sheet = $('.sheet', wrap);
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true;
+    document.activeElement?.blur?.();
+    wrap.classList.remove('open');
+    onClose?.();
+    setTimeout(() => { wrap.remove(); if (!$('#layer').children.length) document.body.classList.remove('no-scroll'); }, 380);
+  };
+  $('.backdrop', wrap).addEventListener('click', close);
+  wrap.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
+
+  // Glisser vers le bas pour fermer (depuis la poignée ou l'en-tête)
+  let drag = null;
+  sheet.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.grabber, .sheet-head') || e.target.closest('button')) return;
+    drag = { y: e.clientY, dy: 0, id: e.pointerId };
+    sheet.setPointerCapture(e.pointerId);
+    sheet.style.transition = 'none';
+  });
+  sheet.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.dy = Math.max(0, e.clientY - drag.y);
+    sheet.style.transform = `translateY(${drag.dy}px)`;
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const dy = drag.dy; drag = null;
+    sheet.style.transition = '';
+    sheet.style.transform = '';
+    if (dy > 110) close();
+  };
+  sheet.addEventListener('pointerup', endDrag);
+  sheet.addEventListener('pointercancel', endDrag);
+
+  onMount?.(sheet, close);
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  return close;
+}
+
+function seg(name, options, value) {
+  const i = Math.max(0, options.findIndex(o => o.v === value));
+  return `<div class="seg" data-seg="${name}" style="--n:${options.length};--i:${i}"><span class="seg-glider"></span>${options
+    .map((o, k) => `<button type="button" data-v="${esc(o.v)}" class="${k === i ? 'on' : ''}">${o.l}</button>`).join('')}</div>`;
+}
+function bindSegs(root, onChange) {
+  root.addEventListener('click', e => {
+    const b = e.target.closest('.seg button');
+    if (!b || !root.contains(b)) return;
+    const s = b.parentElement;
+    const btns = $$('button', s);
+    const i = btns.indexOf(b);
+    s.style.setProperty('--i', i);
+    btns.forEach((x, k) => x.classList.toggle('on', k === i));
+    haptic(5);
+    onChange?.(s.dataset.seg, b.dataset.v);
+  });
+}
+
+function confetti() {
+  if (reducedMotion()) return;
+  const colors = ['#7c5cff', '#ff5c8a', '#ffaa6e', '#34d399', '#facc15', '#60a5fa'];
+  for (let i = 0; i < 70; i++) {
+    const p = document.createElement('i');
+    p.className = 'confetti';
+    p.style.background = colors[i % colors.length];
+    if (i % 3 === 0) p.style.borderRadius = '50%';
+    document.body.appendChild(p);
+    const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 240;
+    const dx = Math.cos(a) * v, dy = Math.sin(a) * v - 220;
+    p.animate([
+      { transform: 'translate(-50%,-50%) rotate(0deg)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 520}px)) rotate(${Math.random() * 900 - 450}deg)`, opacity: 0 },
+    ], { duration: 1500 + Math.random() * 700, easing: 'cubic-bezier(.15,.6,.35,1)' }).onfinish = () => p.remove();
+  }
+}
+
+function animateMoney(el, to) {
+  const from = +el.dataset.v || 0;
+  el.dataset.v = to;
+  if (from === to || reducedMotion()) { el.textContent = money(to); return; }
+  const t0 = performance.now(), d = 700;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = money(Math.round(from + (to - from) * e));
+    if (k < 1 && +el.dataset.v === to) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); haptic([10, 40, 10]); }
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  }
+}
+
+/* ================================================================ installation */
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; renderInstall(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); });
+
+function installCardHTML(dismissible) {
+  if (isStandalone()) return '';
+  if (isIOS()) {
+    return `<div class="install-card"><span class="install-ic">${ic('share')}</span><div>
+      <b>Installe Duo sur ton iPhone</b><br>Dans Safari, touche <b>Partager</b> puis <b>« Sur l'écran d'accueil »</b>. Fais la configuration depuis l'app installée.</div>
+      ${dismissible ? `<button class="icon-btn sm" data-dismiss-install aria-label="Masquer">${ic('close')}</button>` : ''}</div>`;
+  }
+  if (installPrompt) {
+    return `<div class="install-card"><span class="install-ic">${ic('plus')}</span><div><b>Installer Duo</b><br>Ajoute l'app à ton écran d'accueil.</div>
+      <button class="btn primary sm" data-install>Installer</button></div>`;
+  }
+  return '';
+}
+function renderInstall() {
+  const slot = $('#installSlot');
+  if (!slot) return;
+  slot.innerHTML = localStorage.getItem('duo:hideInstall') ? '' : installCardHTML(true);
+  const ob = $('#obInstall');
+  if (ob) ob.innerHTML = installCardHTML(false);
+}
+document.addEventListener('click', async e => {
+  if (e.target.closest('[data-install]') && installPrompt) {
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    installPrompt = null; renderInstall();
+  }
+  if (e.target.closest('[data-dismiss-install]')) { localStorage.setItem('duo:hideInstall', '1'); renderInstall(); }
+});
+
+/* ================================================================ en-tête & onglets */
+let tab = localStorage.getItem('duo:tab') === 'depenses' ? 'depenses' : 'courses';
+
+const STATUS = {
+  ok: 'Synchronisé',
+  syncing: 'Synchronisation…',
+  offline: 'Hors ligne : les changements partiront plus tard',
+  error: 'Erreur de synchronisation',
+  local: 'Mode local (pas de synchronisation)',
+  idle: 'En attente',
+};
+const syncState = () => (store.synced ? store.status : 'local');
+
+function renderHeader() {
+  const h = new Date().getHours();
+  const hello = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Hello' : 'Bonsoir';
+  $('#eyebrow').textContent = `${hello} ${nameOf(me())} 👋`;
+  $('#pageTitle').textContent = tab === 'courses' ? 'Courses' : 'Dépenses';
+  const s = syncState();
+  const btn = $('#syncBtn');
+  btn.dataset.status = s;
+  btn.classList.toggle('spinning', s === 'syncing');
+  btn.title = s === 'error' && store.error ? store.error : STATUS[s];
+}
+
+function setTab(t, animate = true) {
+  tab = t;
+  localStorage.setItem('duo:tab', t);
+  $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  $('.tabbar').dataset.active = t;
+  $$('.view').forEach(v => {
+    const on = v.dataset.view === t;
+    v.hidden = !on;
+    if (on && animate) { v.classList.remove('view-in'); void v.offsetWidth; v.classList.add('view-in'); }
+  });
+  renderHeader();
+  window.scrollTo({ top: 0 });
+}
+
+/* ================================================================ courses */
+const seenItems = new Set();
+let firstCourses = true;
+let suppressClick = false;
+
+function parseItem(text) {
+  let t = text.trim().replace(/\s+/g, ' ');
+  let qty = 1, m;
+  if ((m = t.match(/^(\d{1,3})\s*[x×]?\s+(.+)$/i))) { qty = +m[1]; t = m[2]; }
+  else if ((m = t.match(/^(.+?)\s*[x×]\s*(\d{1,3})$/i))) { t = m[1]; qty = +m[2]; }
+  return { name: cap(t), qty: Math.max(1, Math.min(999, qty)) };
+}
+
+function addItem(text) {
+  const { name, qty } = parseItem(text);
+  if (!name) return;
+  const existing = store.list('items').find(i => !i.done && i.name.toLowerCase() === name.toLowerCase());
+  if (existing) {
+    store.upsert('items', { id: existing.id, qty: (existing.qty || 1) + qty });
+    toast(`${name} : quantité ×${(existing.qty || 1) + qty}`);
+  } else {
+    store.upsert('items', { id: uid(), name, qty, done: false, by: me() });
+  }
+  haptic(6);
+}
+
+function renderCourses() {
+  const items = store.list('items');
+  const todo = items.filter(i => !i.done).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const done = items.filter(i => i.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const total = items.length;
+  const pct = total ? done.length / total : 0;
+
+  // Héros
+  const C = 2 * Math.PI * 26;
+  const fg = $('#ringFg');
+  fg.style.strokeDasharray = C;
+  fg.style.strokeDashoffset = C * (1 - pct);
+  $('#ringPct').textContent = total ? `${Math.round(pct * 100)}%` : '—';
+  $('#todoCount').textContent = todo.length;
+  $('#todoWord').textContent = todo.length > 1 ? ' articles' : ' article';
+  $('#coursesSub').textContent = !total ? 'La liste est vide' : !todo.length ? 'Tout est dans le panier 🎉'
+    : done.length ? `à acheter · ${done.length} dans le panier` : 'à acheter';
+  $('#badgeCourses').textContent = todo.length || '';
+
+  const row = it => {
+    const isNew = !seenItems.has(it.id) && !firstCourses;
+    seenItems.add(it.id);
+    const by = it.by || 'a';
+    return `<li class="item ${it.done ? 'done' : ''} ${isNew ? 'enter' : ''}" data-id="${esc(it.id)}">
+      <div class="swipe-bg">${ic('trash')}</div>
+      <div class="item-body">
+        <span class="check">${ic('check')}</span>
+        <span class="item-name">${esc(it.name)}</span>
+        ${it.qty > 1 ? `<span class="qty">×${it.qty}</span>` : ''}
+        <span class="avatar av-${by}" title="Ajouté par ${esc(nameOf(by))}">${esc(initial(by))}</span>
+      </div></li>`;
+  };
+
+  let html = '';
+  if (!total) {
+    html = `<div class="empty"><span class="em">🧺</span><h3>Rien à acheter</h3><p>Ajoute un article ci-dessus.<br>Il apparaîtra aussi chez ${esc(nameOf(other(me())))}.</p></div>`;
+  } else {
+    if (todo.length) html += `<ul class="list">${todo.map(row).join('')}</ul>`;
+    else html += `<div class="all-done"><span>🎉</span> Tout est dans le panier !</div>`;
+    if (done.length) {
+      html += `<div class="section-head"><h2>Dans le panier <span>${done.length}</span></h2><button class="text-btn" data-act="clear-done">Vider le panier</button></div>
+        <ul class="list list-done">${done.map(row).join('')}</ul>`;
+    }
+    html += `<p class="tip">Touche pour cocher · glisse vers la gauche pour supprimer</p>`;
+  }
+  $('#coursesList').innerHTML = html;
+  firstCourses = false;
+  renderSuggest();
+}
+
+function renderSuggest() {
+  const box = $('#suggest');
+  const input = $('#addInput');
+  if (document.activeElement !== input) { box.innerHTML = ''; return; }
+  const q = input.value.trim().toLowerCase();
+  const inList = new Set(store.list('items').filter(i => !i.done).map(i => i.name.toLowerCase()));
+  const all = Object.values(store.data.items).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const names = new Set(), out = [];
+  for (const it of all) {
+    const n = it.name.toLowerCase();
+    if (names.has(n) || inList.has(n)) continue;
+    names.add(n);
+    if (q && !n.includes(q)) continue;
+    out.push(it.name);
+    if (out.length >= 8) break;
+  }
+  box.innerHTML = out.map(n => `<button type="button" class="chip" data-name="${esc(n)}">${ic('plus')}${esc(n)}</button>`).join('');
+}
+
+function toggleItem(li) {
+  const it = store.get('items', li.dataset.id);
+  if (!it) return;
+  haptic(it.done ? 5 : [6, 30, 6]);
+  li.classList.add(it.done ? 'unchecking' : 'checking');
+  setTimeout(() => store.upsert('items', { id: it.id, done: !it.done, doneAt: Date.now() }), 320);
+}
+
+function deleteItem(id) {
+  const rec = store.get('items', id);
+  if (!rec) return;
+  store.remove('items', id);
+  toast(`« ${rec.name} » supprimé`, { action: 'Annuler', onAction: () => store.restore('items', rec) });
+}
+
+function attachSwipe(container, onDelete) {
+  let st = null;
+  container.addEventListener('pointerdown', e => {
+    const body = e.target.closest('.item-body');
+    if (!body) return;
+    st = { body, li: body.closest('li'), x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
+  });
+  container.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.active) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        st.active = true;
+        try { st.body.setPointerCapture(e.pointerId); } catch {}
+        st.li.classList.add('swiping');
+      } else if (Math.abs(dy) > 10) { st = null; return; } else return;
+    }
+    st.dx = Math.min(0, dx);
+    const resist = st.dx < -120 ? -120 + (st.dx + 120) * 0.4 : st.dx;
+    st.body.style.transform = `translateX(${resist}px)`;
+    const armed = st.dx < -90;
+    if (armed !== st.li.classList.contains('armed')) { st.li.classList.toggle('armed', armed); if (armed) haptic(8); }
+  });
+  const end = () => {
+    if (!st) return;
+    const s = st; st = null;
+    if (!s.active) return;
+    suppressClick = true; setTimeout(() => (suppressClick = false), 80);
+    s.li.classList.remove('swiping');
+    if (s.dx < -90) {
+      s.body.style.transform = 'translateX(-115%)';
+      s.li.classList.add('leaving');
+      setTimeout(() => onDelete(s.li.dataset.id), 230);
+    } else {
+      s.body.style.transform = '';
+      s.li.classList.remove('armed');
+    }
+  };
+  container.addEventListener('pointerup', end);
+  container.addEventListener('pointercancel', end);
+}
+
+/* ================================================================ dépenses (deux cartes de dettes) */
+// Une « dette » est un enregistrement de `expenses` :
+//   payer = celui à qui on doit (créancier), le débiteur est donc other(payer)
+//   amount = ce qui est dû (en centimes), total = montant de la dépense si elle était partagée en deux
+//   settled = id du règlement qui l'a archivée (absent = dette ouverte)
+// Un règlement : split = 'settle', payer = débiteur net, amount = montant net, entries = ids archivés.
+const seenExp = new Set();
+let firstExp = true;
+const owedOf = x => (x.split === 'half' ? Math.round(x.amount / 2) : x.amount); // compat. anciennes données
+const debtorOf = x => other(x.payer);
+const openDebts = () => store.list('expenses').filter(x => x.split !== 'settle' && !x.settled);
+
+/** > 0 : b doit à a ; < 0 : a doit à b (dettes ouvertes seulement) */
+function computeBalance() {
+  let bal = 0;
+  for (const x of openDebts()) bal += x.payer === 'a' ? owedOf(x) : -owedOf(x);
+  return bal;
+}
+const myBalance = () => (me() === 'a' ? 1 : -1) * computeBalance();
+const sumOwed = arr => arr.reduce((s, x) => s + owedOf(x), 0);
+
+function renderDepenses() {
+  const open = openDebts();
+  const mb = myBalance(), o = other(me());
+  const totals = { a: sumOwed(open.filter(x => debtorOf(x) === 'a')), b: sumOwed(open.filter(x => debtorOf(x) === 'b')) };
+
+  // Carte du haut : la compensation
+  const hero = $('#balanceHero');
+  const even = Math.abs(mb) < 1;
+  hero.classList.toggle('even', even);
+  $('#balLabel').innerHTML = even ? 'Vous êtes quittes ✨' : mb > 0 ? `${esc(nameOf(o))} te doit` : `Tu dois à ${esc(nameOf(o))}`;
+  animateMoney($('#balAmount'), Math.abs(even ? 0 : mb));
+  $('#balNote').textContent = totals.a && totals.b
+    ? `Après compensation : ${money(Math.max(totals.a, totals.b))} − ${money(Math.min(totals.a, totals.b))}`
+    : open.length ? 'Total des dettes ouvertes' : 'Aucune dette en cours';
+  $('#settleBtn').hidden = !open.length;
+
+  // Les deux cartes : la mienne d'abord
+  const card = w => {
+    const mine = open.filter(x => debtorOf(x) === w)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+    const rows = mine.map(x => {
+      const isNew = !seenExp.has(x.id) && !firstExp;
+      seenExp.add(x.id);
+      const by = x.by && x.by !== w ? ` · noté par ${x.by === me() ? 'toi' : nameOf(x.by)}` : '';
+      const half = x.total ? ` · ½ de ${money(x.total)}` : x.split === 'half' ? ` · ½ de ${money(x.amount)}` : '';
+      return `<li class="dc-item ${isNew ? 'enter' : ''}" data-id="${esc(x.id)}">
+        <span class="dc-ico">${catOf(x.cat).e}</span>
+        <div class="dc-main"><div class="dc-title">${esc(x.title || catOf(x.cat).l)}</div><div class="dc-sub">${esc(fmtDay(x.date) + half + by)}</div></div>
+        <div class="dc-amt">${money(owedOf(x))}</div></li>`;
+    }).join('');
+    const isMe = w === me();
+    return `<div class="debt-card dc-${w}">
+      <div class="dc-head">
+        <span class="avatar big av-${w}">${esc(initial(w))}</span>
+        <div class="dc-who"><b>${isMe ? 'Tu dois' : esc(nameOf(w)) + ' doit'}</b><span>à ${isMe ? esc(nameOf(other(w))) : other(w) === me() ? 'toi' : esc(nameOf(other(w)))}</span></div>
+        <div class="dc-total">${money(totals[w])}</div>
+      </div>
+      ${rows ? `<ul class="dc-list">${rows}</ul>` : `<p class="dc-empty">${isMe ? 'Tu ne dois rien' : esc(nameOf(w)) + ' ne doit rien'} ✨</p>`}
+      <button class="dc-add" data-add="${w}">${ic('plus')} ${isMe ? 'Noter ce que je dois' : 'Noter ce que ' + esc(nameOf(w)) + ' doit'}</button>
+    </div>`;
+  };
+  $('#debtCards').innerHTML = card(me()) + card(o);
+
+  // Historique des règlements
+  const settles = store.list('expenses').filter(x => x.split === 'settle')
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  $('#historyList').innerHTML = settles.length ? `
+    <div class="section-head"><h2>Règlements <span>${settles.length}</span></h2></div>
+    <ul class="list">${settles.map(s => {
+      const n = (s.entries || []).length;
+      const what = s.amount ? `${s.payer === me() ? 'Tu as remboursé' : nameOf(s.payer) + ' a remboursé'} ${money(s.amount)}` : 'Compensé, rien à rembourser';
+      return `<li class="exp settle" data-settle="${esc(s.id)}"><span class="exp-ico">🤝</span>
+        <div class="exp-main"><div class="exp-title">${esc(what)}</div><div class="exp-sub">${esc(fmtDay(s.date))} · ${n} dette${n > 1 ? 's' : ''} archivée${n > 1 ? 's' : ''}</div></div>
+        <div class="exp-right"><div class="exp-imp neu">Voir</div></div></li>`;
+    }).join('')}</ul>` : '';
+  firstExp = false;
+}
+
+function fitAmount(inp) { inp.style.width = `calc(${Math.max(4, inp.value.length)}ch + 6px)`; }
+function bindAmount(inp, onChange) {
+  fitAmount(inp);
+  inp.addEventListener('input', () => {
+    let v = inp.value.replace(/[^\d.,]/g, '').replace(/\./g, ',');
+    const i = v.indexOf(',');
+    if (i >= 0) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/,/g, '').slice(0, 2);
+    const [int, dec] = v.split(',');
+    v = int.slice(0, 6) + (dec !== undefined ? ',' + dec : '');
+    if (v !== inp.value) inp.value = v;
+    fitAmount(inp);
+    onChange?.();
+  });
+}
+const centsToInput = c => (c / 100).toFixed(2).replace('.', ',');
+
+function openDebtSheet(x, debtor) {
+  const isEdit = !!x;
+  const legacyHalf = x?.split === 'half';
+  const st = x
+    ? { ...x, debtor: debtorOf(x), half: !!x.total || legacyHalf, input: x.total || (legacyHalf ? x.amount : x.amount) }
+    : { id: uid(), title: '', debtor: debtor || me(), half: false, input: 0, cat: 'courses', date: todayISO(), by: me() };
+  const html = `
+    <div class="sheet-head"><h3>${isEdit ? 'Modifier' : 'Nouvelle dette'}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <div class="field-label" style="margin-top:4px">Qui doit ?</div>
+    ${seg('debtor', [{ v: me(), l: `${esc(nameOf(me()))} (moi)` }, { v: other(me()), l: esc(nameOf(other(me()))) }], st.debtor)}
+    <label class="amount-field"><input id="fAmount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${st.input ? centsToInput(st.input) : ''}"><span>€</span></label>
+    <button type="button" class="half-toggle ${st.half ? 'on' : ''}" id="fHalf"><span class="sw"></span>Dépense partagée : on divise par 2</button>
+    <p class="hint center" id="fHint"></p>
+    <input class="field" id="fTitle" placeholder="Pour quoi ? (ex. Delhaize, ciné…)" maxlength="60" value="${esc(st.title)}">
+    <div class="cats" id="fCats">${CATS.map(c => `<button type="button" class="cat ${c.id === st.cat ? 'on' : ''}" data-cat="${c.id}"><span>${c.e}</span>${c.l}</button>`).join('')}</div>
+    <div class="field-label">Date</div>
+    <input class="field" type="date" id="fDate" value="${esc(st.date)}">
+    <div class="sheet-actions">
+      ${isEdit ? `<button class="btn ghost danger" data-del aria-label="Supprimer">${ic('trash')}</button>` : ''}
+      <button class="btn primary" data-save>${isEdit ? 'Enregistrer' : 'Ajouter'}</button>
+    </div>`;
+
+  openSheet(html, {
+    onMount(sheet, close) {
+      const amt = $('#fAmount', sheet);
+      const owed = () => { const a = parseAmount(amt.value); return st.half ? Math.round(a / 2) : a; };
+      const hint = () => {
+        const v = owed();
+        const d = st.debtor, c = other(d);
+        $('#fHint', sheet).innerHTML = !v ? '&nbsp;'
+          : d === me() ? `Tu dois <b>${money(v)}</b> à ${esc(nameOf(c))}`
+          : `${esc(nameOf(d))} te doit <b>${money(v)}</b>`;
+      };
+      bindAmount(amt, hint);
+      bindSegs(sheet, (name, v) => { st[name] = v; hint(); });
+      $('#fHalf', sheet).addEventListener('click', e => {
+        st.half = !st.half; haptic(5);
+        e.currentTarget.classList.toggle('on', st.half);
+        hint();
+      });
+      hint();
+      $('#fCats', sheet).addEventListener('click', e => {
+        const b = e.target.closest('.cat'); if (!b) return;
+        st.cat = b.dataset.cat; haptic(5);
+        $$('.cat', sheet).forEach(c => c.classList.toggle('on', c === b));
+      });
+      $('[data-save]', sheet).addEventListener('click', () => {
+        const a = parseAmount(amt.value);
+        if (a <= 0) { shake($('.amount-field', sheet)); amt.focus(); return; }
+        const rec = {
+          id: st.id, payer: other(st.debtor), split: 'full', amount: st.half ? Math.round(a / 2) : a,
+          total: st.half ? a : null, cat: st.cat, by: st.by || me(),
+          title: $('#fTitle', sheet).value.trim() || catOf(st.cat).l,
+          date: $('#fDate', sheet).value || todayISO(),
+        };
+        store.upsert('expenses', rec);
+        haptic([8, 40, 8]);
+        close();
+        if (!isEdit) toast('Dette notée');
+      });
+      $('[data-del]', sheet)?.addEventListener('click', () => {
+        const rec = store.get('expenses', st.id);
+        store.remove('expenses', st.id);
+        close();
+        toast('Dette supprimée', { action: 'Annuler', onAction: () => store.restore('expenses', rec) });
+      });
+      if (!isEdit) amt.focus();
+    },
+  });
+}
+
+function openSettleSheet() {
+  const open = openDebts();
+  if (!open.length) return;
+  const mb = myBalance();
+  const net = Math.abs(mb);
+  const debtor = mb > 0 ? other(me()) : me();
+  const creditor = other(debtor);
+  const html = `
+    <div class="sheet-head"><h3>Tout régler</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    ${net >= 1 ? `
+    <div class="settle-visual">
+      <div class="person"><span class="avatar big av-${debtor}">${esc(initial(debtor))}</span>${esc(nameOf(debtor))}</div>
+      <div class="flow">${ic('arrow')}</div>
+      <div class="person"><span class="avatar big av-${creditor}">${esc(initial(creditor))}</span>${esc(nameOf(creditor))}</div>
+    </div>
+    <div class="settle-amount">${money(net)}</div>
+    <p class="hint center">${debtor === me() ? `Tu rembourses ${esc(nameOf(creditor))}` : `${esc(nameOf(debtor))} te rembourse`} (virement, cash, Payconiq…)</p>`
+    : `<div class="big-emoji">⚖️</div><p class="hint center">Vos dettes s'annulent : personne ne doit rien à l'autre.</p>`}
+    <p class="warn center">Les ${open.length} dette${open.length > 1 ? 's' : ''} en cours ser${open.length > 1 ? 'ont' : 'a'} archivée${open.length > 1 ? 's' : ''} et les deux cartes repartent à zéro.</p>
+    <div class="sheet-actions"><button class="btn primary" data-save>${net >= 1 ? "C'est remboursé" : 'Remettre à zéro'}</button></div>`;
+  openSheet(html, {
+    onMount(sheet, close) {
+      $('[data-save]', sheet).addEventListener('click', () => {
+        const sid = uid();
+        store.upsert('expenses', {
+          id: sid, title: 'Règlement', amount: net >= 1 ? net : 0, payer: debtor, split: 'settle', cat: 'settle',
+          date: todayISO(), by: me(), entries: open.map(x => x.id),
+        });
+        store.patchMany('expenses', open.map(x => ({ id: x.id, settled: sid })));
+        close();
+        haptic([10, 50, 10, 50, 20]);
+        setTimeout(() => {
+          confetti();
+          toast('Vous êtes quittes ✨', { action: 'Annuler', onAction: () => undoSettle(sid) });
+        }, 250);
+      });
+    },
+  });
+}
+
+function undoSettle(sid) {
+  const s = store.get('expenses', sid);
+  if (!s) return;
+  store.patchMany('expenses', (s.entries || []).map(id => ({ id, settled: null })));
+  store.remove('expenses', sid);
+}
+
+function openSettleDetail(sid) {
+  const s = store.get('expenses', sid);
+  if (!s) return;
+  const items = (s.entries || []).map(id => store.get('expenses', id)).filter(x => x && !x.deleted);
+  const line = x => `<li class="dc-item"><span class="dc-ico">${catOf(x.cat).e}</span>
+    <div class="dc-main"><div class="dc-title">${esc(x.title)}</div><div class="dc-sub">${esc(nameOf(debtorOf(x)))} devait · ${esc(fmtDay(x.date))}</div></div>
+    <div class="dc-amt">${money(owedOf(x))}</div></li>`;
+  openSheet(`
+    <div class="sheet-head"><h3>Règlement du ${esc(fmtDay(s.date))}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <p class="muted" style="margin:0 0 12px">${s.amount ? `${esc(nameOf(s.payer))} a remboursé <b>${money(s.amount)}</b> à ${esc(nameOf(other(s.payer)))}.` : 'Les dettes se compensaient.'}</p>
+    <ul class="dc-list boxed">${items.map(line).join('') || '<p class="dc-empty">Aucune dette liée</p>'}</ul>
+    <div class="sheet-actions"><button class="btn ghost danger block" data-undo>Annuler ce règlement</button></div>`, {
+    onMount(sheet, close) {
+      $('[data-undo]', sheet).addEventListener('click', () => {
+        if (!confirm('Annuler ce règlement ? Les dettes reviennent dans les cartes.')) return;
+        undoSettle(sid);
+        close();
+        toast('Règlement annulé');
+      });
+    },
+  });
+}
+
+/* ================================================================ réglages */
+function openSettings() {
+  const gh = store.synced;
+  const theme = localStorage.getItem('duo:theme') || 'auto';
+  const html = `
+    <div class="sheet-head"><h3>Réglages</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+
+    <div class="group"><h4>Vous deux</h4>
+      <div class="group-card">
+        <label class="row"><span class="row-l"><span class="avatar av-a">${esc(initial('a'))}</span>Prénom 1</span><input id="nA" value="${esc(store.data.meta.names.a)}" maxlength="20"></label>
+        <label class="row"><span class="row-l"><span class="avatar av-b">${esc(initial('b'))}</span>Prénom 2</span><input id="nB" value="${esc(store.data.meta.names.b)}" maxlength="20"></label>
+      </div>
+      <div class="field-label">Sur ce téléphone, c'est…</div>
+      ${seg('me', [{ v: 'a', l: esc(nameOf('a')) }, { v: 'b', l: esc(nameOf('b')) }], me())}
+    </div>
+
+    <div class="group"><h4>Synchronisation</h4>
+      <div class="group-card">
+        <div class="row"><span class="status-line"><span class="dot" id="stDot"></span><span id="stText"></span></span></div>
+        ${gh ? `<div class="row"><span class="muted">Dépôt</span><span class="mono">${ic('github')} ${esc(store.cfg.repo)}</span></div>` : ''}
+      </div>
+      <div class="stack" style="margin-top:12px">
+        ${gh ? `
+          <button class="btn ghost block" data-a="sync">${ic('sync')} Synchroniser maintenant</button>
+          <button class="btn ghost block" data-a="code">${ic('share')} Code pour ${esc(nameOf(other(me())))}</button>
+          <button class="btn ghost block" data-a="token">Changer le jeton GitHub</button>`
+        : `<button class="btn primary block" data-a="connect">${ic('github')} Connecter GitHub</button>`}
+      </div>
+    </div>
+
+    <div class="group"><h4>Apparence</h4>
+      ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
+    </div>
+
+    <div class="group">
+      <button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button>
+      <p class="foot">Duo v1.0 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+    </div>`;
+
+  let off;
+  openSheet(html, {
+    onClose: () => off?.(),
+    onMount(sheet, close) {
+      const paint = () => {
+        const s = syncState();
+        $('#stDot', sheet).dataset.status = s;
+        $('#stText', sheet).textContent = s === 'error' ? store.error || STATUS.error
+          : s === 'ok' ? `Synchronisé ${timeAgo(store.lastSync)}` : STATUS[s];
+      };
+      paint();
+      off = store.on(paint);
+      const saveNames = () => store.setMeta({ names: { a: $('#nA', sheet).value.trim() || 'Moi', b: $('#nB', sheet).value.trim() || 'Toi' } });
+      $('#nA', sheet).addEventListener('change', saveNames);
+      $('#nB', sheet).addEventListener('change', saveNames);
+      bindSegs(sheet, (name, v) => {
+        if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); }
+        if (name === 'theme') { localStorage.setItem('duo:theme', v); document.documentElement.dataset.theme = v; }
+      });
+      sheet.addEventListener('click', async e => {
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (!a) return;
+        if (a === 'sync') store.sync();
+        if (a === 'code') { close(); openShareCode(); }
+        if (a === 'connect' || a === 'token') { close(); showOnboarding('github', { flow: 'connect' }); }
+        if (a === 'logout') {
+          const msg = gh ? 'Déconnecter ce téléphone ? Les données restent dans votre dépôt GitHub ; il suffira de recoller le code pour revenir.'
+            : 'Effacer toutes les données de ce téléphone ? (mode local : elles ne sont sauvegardées nulle part ailleurs)';
+          if (!confirm(msg)) return;
+          close();
+          store.reset();
+          location.reload();
+        }
+      });
+    },
+  });
+}
+
+function openShareCode() {
+  const code = encodeCfg(store.cfg);
+  const o = nameOf(other(me()));
+  openSheet(`
+    <div class="sheet-head"><h3>Inviter ${esc(o)}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <p class="muted" style="margin:0 0 14px;line-height:1.5">Envoie ce code à ${esc(o)}. Sur son téléphone : installer Duo → <b>« J'ai un code »</b> → coller.</p>
+    <div class="code-box">${esc(code)}</div>
+    <p class="warn">🔒 Ce code donne accès à votre dépôt : ne l'envoie qu'à ${esc(o)}.</p>
+    <div class="stack">
+      <button class="btn primary block" data-copy>${ic('copy')} Copier le code</button>
+      ${navigator.share ? `<button class="btn ghost block" data-share>${ic('share')} Envoyer…</button>` : ''}
+    </div>`, {
+    onMount(sheet) {
+      $('[data-copy]', sheet).addEventListener('click', async () => { if (await copyText(code)) { haptic(); toast('Code copié'); } });
+      $('[data-share]', sheet)?.addEventListener('click', () => navigator.share({ text: code }).catch(() => {}));
+    },
+  });
+}
+
+/* ================================================================ accueil / configuration */
+const ob = { flow: null, names: { a: '', b: '' } };
+
+function showOnboarding(step, opts = {}) {
+  Object.assign(ob, opts);
+  $('#app').hidden = true;
+  const root = $('#onboarding');
+  root.hidden = false;
+  root.innerHTML = `<div class="ob-step">${OB[step]()}</div>`;
+  root.scrollTop = 0;
+  OB_BIND[step]?.(root.firstElementChild); // l'élément de l'étape est recréé à chaque fois : pas d'écouteurs qui s'accumulent
+  renderInstall();
+}
+
+const backBtn = to => `<button class="back-btn" data-go="${to}">${ic('back')} Retour</button>`;
+
+const OB = {
+  welcome: () => `
+    <div id="obInstall"></div>
+    <div class="logo"></div>
+    <h1 class="ob-title">Duo</h1>
+    <p class="ob-sub">Vos courses et vos comptes, à deux.<br>Synchronisés, simples, jolis.</p>
+    <div class="stack">
+      <button class="btn primary block" data-go="names" data-flow="create">Créer notre espace</button>
+      <button class="btn ghost block" data-go="join">J'ai un code de ma moitié</button>
+      <button class="link-btn" data-go="names" data-flow="local">Essayer sans synchronisation</button>
+    </div>`,
+
+  names: () => `
+    ${backBtn('welcome')}
+    <h2 class="ob-h">Vous êtes qui ?</h2>
+    <p class="ob-p">Les prénoms servent à savoir qui a ajouté quoi et qui doit combien.</p>
+    <div class="stack">
+      <input class="field" id="obA" placeholder="Ton prénom" maxlength="20" autocomplete="given-name" value="${esc(ob.names.a)}">
+      <input class="field" id="obB" placeholder="Prénom de ta moitié" maxlength="20" value="${esc(ob.names.b)}">
+      <p class="error-msg" id="obErr"></p>
+      <button class="btn primary block" data-next>Continuer ${ic('arrow')}</button>
+    </div>`,
+
+  github: () => {
+    const prev = store.cfg?.mode === 'github' ? store.cfg.repo : '';
+    return `
+    ${ob.flow === 'connect' ? `<button class="back-btn" data-cancel>${ic('back')} Annuler</button>` : backBtn('names')}
+    <h2 class="ob-h">Votre dépôt GitHub</h2>
+    <p class="ob-p">Vos données seront rangées dans un fichier <code>data.json</code> d'un dépôt <b>privé</b>.</p>
+    <ol class="steps-list">
+      <li><span>Crée un dépôt <b>privé</b> vide, par ex. <b>duo-data</b> : <a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a></span></li>
+      <li><span>Crée un jeton « Fine-grained » : <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">nouveau jeton</a>. Accès : <b>Only select repositories</b> → ton dépôt. Permissions : <b>Contents → Read and write</b>.</span></li>
+      <li><span>Colle les deux ici.</span></li>
+    </ol>
+    <div class="stack">
+      <input class="field" id="obRepo" placeholder="pseudo/duo-data" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(prev)}">
+      <input class="field" id="obToken" type="password" placeholder="Jeton (github_pat_…)" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <p class="error-msg" id="obErr"></p>
+      <button class="btn primary block" data-next>${ic('github')} Connecter</button>
+    </div>`;
+  },
+
+  share: () => {
+    const code = encodeCfg(store.cfg);
+    return `
+    <div class="big-emoji">💌</div>
+    <h2 class="ob-h center">C'est prêt !</h2>
+    <p class="ob-p center">Envoie ce code à ${esc(nameOf(other(me())))} pour qu'elle/il rejoigne votre espace.</p>
+    <div class="code-box">${esc(code)}</div>
+    <p class="warn">🔒 Ce code donne accès à votre dépôt : ne l'envoie qu'à ta moitié. Tu le retrouveras dans Réglages.</p>
+    <div class="stack">
+      <button class="btn ghost block" data-copy>${ic('copy')} Copier le code</button>
+      ${navigator.share ? `<button class="btn ghost block" data-share>${ic('share')} Envoyer…</button>` : ''}
+      <button class="btn primary block" data-finish>C'est parti ${ic('arrow')}</button>
+    </div>`;
+  },
+
+  join: () => `
+    ${backBtn('welcome')}
+    <h2 class="ob-h">Rejoindre</h2>
+    <p class="ob-p">Colle le code que ta moitié t'a envoyé (il commence par <b>DUO-</b>).</p>
+    <div class="stack">
+      <textarea class="field code-input" id="obCode" rows="4" placeholder="DUO-…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <p class="error-msg" id="obErr"></p>
+      <button class="btn primary block" data-next>Rejoindre ${ic('arrow')}</button>
+    </div>`,
+
+  who: () => `
+    <h2 class="ob-h center">Qui es-tu ?</h2>
+    <p class="ob-p center">Sur ce téléphone, tu es…</p>
+    <div class="who">
+      ${['a', 'b'].map(w => `<button data-who="${w}"><span class="avatar big av-${w}">${esc(initial(w))}</span>${esc(nameOf(w))}</button>`).join('')}
+    </div>`,
+};
+
+function busy(btn, on) {
+  btn.disabled = on;
+  btn.classList.toggle('loading', on);
+}
+
+const OB_BIND = {
+  welcome(root) {
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-go]');
+      if (!b) return;
+      if (b.dataset.flow) ob.flow = b.dataset.flow;
+      showOnboarding(b.dataset.go);
+    });
+  },
+
+  names(root) {
+    $('[data-go]', root).onclick = () => showOnboarding('welcome');
+    const next = () => {
+      const a = $('#obA', root).value.trim(), b = $('#obB', root).value.trim();
+      if (!a || !b) { $('#obErr', root).textContent = 'Il faut les deux prénoms 🙂'; shake($('.stack', root)); return; }
+      ob.names = { a: cap(a), b: cap(b) };
+      if (ob.flow === 'local') {
+        store.saveCfg({ mode: 'local', me: 'a' });
+        store.setMeta({ names: ob.names });
+        finishOnboarding();
+      } else showOnboarding('github');
+    };
+    $('[data-next]', root).onclick = next;
+    $('#obB', root).addEventListener('keydown', e => { if (e.key === 'Enter') next(); });
+    if (!ob.names.a) $('#obA', root).focus();
+  },
+
+  github(root) {
+    $('[data-go]', root)?.addEventListener('click', () => showOnboarding('names'));
+    $('[data-cancel]', root)?.addEventListener('click', () => finishOnboarding());
+    const btn = $('[data-next]', root);
+    btn.onclick = async () => {
+      const err = $('#obErr', root);
+      err.textContent = '';
+      const repo = normalizeRepo($('#obRepo', root).value);
+      const token = $('#obToken', root).value.trim();
+      if (!repo) { err.textContent = 'Indique le dépôt sous la forme pseudo/nom-du-depot.'; return; }
+      if (!token) { err.textContent = 'Colle le jeton GitHub.'; return; }
+      busy(btn, true);
+      try {
+        await testRepo(repo, token);
+        const prevMe = store.cfg?.me || 'a';
+        store.saveCfg({ mode: 'github', repo, token, path: 'data.json', me: prevMe });
+        if (ob.flow === 'create') store.setMeta({ names: ob.names });
+        await store.sync();
+        if (store.status === 'error') throw new Error(store.error);
+        haptic([8, 40, 8]);
+        if (ob.flow === 'connect') { finishOnboarding(); toast('Dépôt connecté ✓'); }
+        else showOnboarding('share');
+      } catch (e) {
+        if (ob.flow !== 'connect') store.saveCfg(null);
+        err.textContent = e.message;
+        busy(btn, false);
+      }
+    };
+  },
+
+  share(root) {
+    const code = encodeCfg(store.cfg);
+    $('[data-copy]', root).onclick = async () => { if (await copyText(code)) { haptic(); toast('Code copié'); } };
+    $('[data-share]', root)?.addEventListener('click', () => navigator.share({ text: code }).catch(() => {}));
+    $('[data-finish]', root).onclick = () => { finishOnboarding(); setTimeout(confetti, 300); };
+  },
+
+  join(root) {
+    $('[data-go]', root).onclick = () => showOnboarding('welcome');
+    const btn = $('[data-next]', root);
+    btn.onclick = async () => {
+      const err = $('#obErr', root);
+      err.textContent = '';
+      busy(btn, true);
+      try {
+        const cfg = decodeCfg($('#obCode', root).value);
+        await testRepo(cfg.repo, cfg.token);
+        store.saveCfg({ mode: 'github', ...cfg, me: null });
+        const r = await store.pull(true);
+        if (r === 'notfound') {
+          store.dirty = false;
+          store.saveCfg(null);
+          throw new Error("Aucune donnée trouvée dans ce dépôt : ta moitié doit d'abord terminer la création de l'espace.");
+        }
+        store.lastSync = Date.now();
+        store.setStatus('ok');
+        haptic([8, 40, 8]);
+        showOnboarding('who');
+      } catch (e) {
+        err.textContent = e.message;
+        busy(btn, false);
+      }
+    };
+  },
+
+  who(root) {
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-who]');
+      if (!b) return;
+      store.saveCfg({ ...store.cfg, me: b.dataset.who });
+      finishOnboarding();
+      setTimeout(confetti, 300);
+    });
+  },
+};
+
+function finishOnboarding() {
+  $('#onboarding').hidden = true;
+  $('#onboarding').innerHTML = '';
+  showApp();
+}
+
+/* ================================================================ changements venant de l'autre */
+function announce(incoming) {
+  if ($('#app').hidden) return;
+  const who = nameOf(incoming[0].rec.eb);
+  const live = x => !x.rec.deleted;
+  const added = incoming.filter(x => x.col === 'items' && !x.prev && live(x)).map(x => x.rec.name);
+  const checked = incoming.filter(x => x.col === 'items' && x.prev && !x.prev.done && x.rec.done && live(x)).length;
+  const exps = incoming.filter(x => x.col === 'expenses' && !x.prev && live(x));
+  const settledNow = incoming.some(x => x.col === 'expenses' && x.rec.split === 'settle' && !x.prev && live(x));
+  const msgs = [];
+  if (added.length) msgs.push(`${who} a ajouté : ${added.slice(0, 3).join(', ')}${added.length > 3 ? ` +${added.length - 3}` : ''}`);
+  if (checked) msgs.push(`${who} a mis ${checked} article${checked > 1 ? 's' : ''} dans le panier`);
+  if (settledNow) msgs.push(`${who} a tout réglé : les compteurs sont à zéro ✨`);
+  for (const x of exps.filter(x => x.rec.split !== 'settle').slice(0, 2)) {
+    const d = other(x.rec.payer);
+    msgs.push(`${who} a noté : ${x.rec.title} · ${d === me() ? 'tu dois' : nameOf(d) + ' doit'} ${money(owedOf(x.rec))}`);
+  }
+  msgs.forEach((m, i) => setTimeout(() => toast(`🔔 ${m}`, { ms: 5000 }), i * 450));
+  if (msgs.length) haptic([10, 60, 10]);
+}
+
+/* ================================================================ rendu global */
+let raf = 0, pendingData = false;
+function renderAll() { renderHeader(); renderCourses(); renderDepenses(); }
+function scheduleRender(reason) {
+  if (reason === 'data') pendingData = true;
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    if ($('#app').hidden) { pendingData = false; return; }
+    renderHeader();
+    if (pendingData) { pendingData = false; renderCourses(); renderDepenses(); }
+  });
+}
+
+let pollTimer = null, lastErr = null;
+function startAutoSync() {
+  clearInterval(pollTimer);
+  if (!store.synced) return;
+  store.sync();
+  pollTimer = setInterval(() => { if (document.visibilityState === 'visible') store.sync(); }, 15000);
+}
+
+function showApp() {
+  $('#app').hidden = false;
+  setTab(tab, false);
+  renderAll();
+  renderInstall();
+  startAutoSync();
+}
+
+/* ================================================================ démarrage */
+function init() {
+  // icônes statiques
+  $$('[data-ic]').forEach(el => (el.outerHTML = ic(el.dataset.ic)));
+  $('#syncBtn').insertAdjacentHTML('beforeend', ic('sync'));
+  $('#settingsBtn').innerHTML = ic('sliders');
+  $('.add-btn').innerHTML = ic('plus');
+
+  // onglets
+  $$('.tab').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab !== tab) { haptic(5); setTab(b.dataset.tab); } }));
+  $('#settingsBtn').addEventListener('click', openSettings);
+  $('#syncBtn').addEventListener('click', () => {
+    if (!store.synced) { toast('Mode local : connecte un dépôt GitHub dans Réglages pour synchroniser.'); return; }
+    if (store.status === 'error') toast(store.error || STATUS.error);
+    store.sync();
+  });
+
+  // courses
+  const input = $('#addInput');
+  $('#addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!input.value.trim()) { input.blur(); return; }
+    addItem(input.value);
+    input.value = '';
+    renderSuggest();
+    input.focus();
+  });
+  input.addEventListener('focus', renderSuggest);
+  input.addEventListener('input', renderSuggest);
+  input.addEventListener('blur', () => setTimeout(renderSuggest, 180));
+  $('#suggest').addEventListener('click', e => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    addItem(c.dataset.name);
+    input.focus();
+    renderSuggest();
+  });
+  const list = $('#coursesList');
+  attachSwipe(list, deleteItem);
+  list.addEventListener('click', e => {
+    if (suppressClick) return;
+    if (e.target.closest('[data-act="clear-done"]')) {
+      const done = store.list('items').filter(i => i.done);
+      store.removeMany('items', done.map(i => i.id));
+      haptic(12);
+      toast(`Panier vidé (${done.length})`, { action: 'Annuler', onAction: () => store.restore('items', done) });
+      return;
+    }
+    const li = e.target.closest('.item');
+    if (li && !li.classList.contains('checking') && !li.classList.contains('unchecking')) toggleItem(li);
+  });
+
+  // dépenses
+  $('#settleBtn').addEventListener('click', () => openSettleSheet());
+  $('#debtCards').addEventListener('click', e => {
+    const add = e.target.closest('[data-add]');
+    if (add) { haptic(6); return openDebtSheet(null, add.dataset.add); }
+    const li = e.target.closest('.dc-item');
+    if (li) openDebtSheet(store.get('expenses', li.dataset.id));
+  });
+  $('#historyList').addEventListener('click', e => {
+    const li = e.target.closest('[data-settle]');
+    if (li) openSettleDetail(li.dataset.settle);
+  });
+
+  // store
+  store.on((reason, payload) => {
+    if (reason === 'incoming') return announce(payload);
+    scheduleRender(reason);
+    if (store.status === 'error' && store.error !== lastErr && !$('#app').hidden) toast(store.error, { ms: 6000 });
+    lastErr = store.status === 'error' ? store.error : null;
+  });
+
+  // synchro au retour dans l'app / au retour du réseau
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); renderHeader(); } });
+  window.addEventListener('online', () => store.sync());
+  window.addEventListener('offline', () => store.synced && store.setStatus('offline'));
+
+  // clavier iOS / Android : les feuilles restent au-dessus du clavier
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const upd = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`);
+    vv.addEventListener('resize', upd);
+    vv.addEventListener('scroll', upd);
+  }
+
+  if (!store.cfg) showOnboarding('welcome');
+  else if (!store.cfg.me) showOnboarding('who');
+  else showApp();
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('[duo] service worker :', err));
+  }
+}
+
+init();

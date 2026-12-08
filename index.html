@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Duo</title>
+  <meta name="description" content="Nos courses et nos comptes, à deux.">
+  <meta name="theme-color" content="#f5f4fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08070d" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-64.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Duo">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () { try { document.documentElement.dataset.theme = localStorage.getItem('duo:theme') || 'auto'; } catch (e) {} })();
+  </script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#7c5cff"/><stop offset=".6" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffaa6e"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="topbar-text">
+        <p class="eyebrow" id="eyebrow"></p>
+        <h1 id="pageTitle">Courses</h1>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="syncBtn" aria-label="Synchroniser"><span class="sync-dot"></span></button>
+        <button class="icon-btn" id="settingsBtn" aria-label="Réglages"></button>
+      </div>
+    </header>
+
+    <div id="installSlot"></div>
+
+    <main>
+      <section class="view" id="view-courses" data-view="courses">
+        <div class="hero hero-courses" id="coursesHero">
+          <div class="ring">
+            <svg viewBox="0 0 64 64"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" id="ringFg" cx="32" cy="32" r="26"/></svg>
+            <span id="ringPct">—</span>
+          </div>
+          <div class="hero-text">
+            <div class="hero-big"><span id="todoCount">0</span><small id="todoWord"> article</small></div>
+            <div class="hero-sub" id="coursesSub"></div>
+          </div>
+        </div>
+
+        <form class="add-card" id="addForm" autocomplete="off">
+          <input id="addInput" type="text" placeholder="Ajouter… (ex. 2 avocats)" enterkeyhint="done" maxlength="60" autocapitalize="sentences">
+          <button class="add-btn" type="submit" aria-label="Ajouter"></button>
+        </form>
+        <div class="chips" id="suggest"></div>
+        <div id="coursesList"></div>
+      </section>
+
+      <section class="view" id="view-depenses" data-view="depenses" hidden>
+        <div class="hero hero-balance" id="balanceHero">
+          <div class="hero-label" id="balLabel"></div>
+          <div class="hero-amount" id="balAmount" data-v="0">0,00 €</div>
+          <div class="hero-note" id="balNote"></div>
+          <button class="settle-btn" id="settleBtn" hidden>Tout régler</button>
+        </div>
+        <div class="debt-cards" id="debtCards"></div>
+        <div id="historyList"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar" data-active="courses">
+      <span class="tab-glider"></span>
+      <button class="tab active" data-tab="courses"><i data-ic="cart"></i><span>Courses</span><b class="badge" id="badgeCourses"></b></button>
+      <button class="tab" data-tab="depenses"><i data-ic="wallet"></i><span>Dépenses</span></button>
+    </nav>
+  </div>
+
+  <div id="onboarding" class="onboarding" hidden></div>
+  <div id="layer"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

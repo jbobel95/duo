@@ -1,0 +1,62 @@
+# Duo 💜 — courses & dépenses à deux
+
+Web app installable (PWA) pour iPhone et Samsung :
+
+- **Courses** : liste partagée, quantités (« 2 avocats », « café x3 »), cocher d'un geste, glisser vers la gauche pour supprimer, « Annuler », suggestions des articles déjà achetés.
+- **Dépenses** : qui a avancé quoi (moitié-moitié ou tout pour l'autre), solde en direct (« Léa te doit 14,40 € »), bouton « Régler », historique par mois.
+- **Synchro** : les données sont dans un fichier `data.json` d'un **dépôt GitHub privé**. Chaque téléphone garde une copie locale, donc l'app marche aussi hors ligne. Les changements partent dès que le réseau revient. Quand l'app est ouverte, elle vérifie toutes les 15 s s'il y a du nouveau et affiche « 🔔 Léa a ajouté : Lait ».
+- Thème clair / sombre / auto, animations, vibrations légères (Android).
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `index.html` | page de l'app |
+| `styles.css` | design |
+| `app.js` | interface (courses, dépenses, réglages, accueil) |
+| `sync.js` | stockage local + synchro GitHub (fusion enregistrement par enregistrement) |
+| `sw.js` | service worker (ouverture instantanée, hors ligne) |
+| `manifest.webmanifest`, `icons/` | installation sur l'écran d'accueil |
+
+## Mise en ligne (à faire une fois)
+
+Il faut **deux dépôts** sur le compte GitHub :
+
+1. **`duo`** : le code de l'app, publié avec GitHub Pages. Il ne contient **aucune donnée ni aucun secret**, donc il peut être public. GitHub Pages est gratuit pour un dépôt public ; pour un dépôt privé, il faut un abonnement GitHub Pro.
+   → Settings → Pages → *Deploy from a branch* → `main` / `(root)`.
+   L'app sera sur `https://<pseudo>.github.io/duo/`.
+2. **`duo-data`** : **privé**, vide. C'est la « base de données ». L'app refuse de s'y connecter s'il est public.
+
+Ensuite, créer un **jeton fine-grained** : <https://github.com/settings/personal-access-tokens/new>
+
+- *Repository access* : **Only select repositories** → `duo-data`
+- *Permissions* : **Contents → Read and write** (Metadata en lecture est ajouté automatiquement)
+- *Expiration* : la plus longue possible. Quand le jeton expire, il suffit d'en recoller un nouveau dans Réglages → « Changer le jeton GitHub ».
+
+## Installer sur les téléphones
+
+1. **Téléphone 1** : ouvrir l'URL de l'app.
+   - iPhone : dans **Safari**, Partager → **Sur l'écran d'accueil**, puis ouvrir Duo **depuis l'icône**. ⚠️ Sur iPhone, l'app installée a sa propre mémoire, séparée de Safari : la configuration doit se faire dans l'app installée.
+   - Samsung : dans Chrome, menu ⋮ → **Installer l'application**, ou le bandeau « Installer ».
+2. « **Créer notre espace** » → les deux prénoms → nom du dépôt (`pseudo/duo-data`) + jeton.
+3. L'app affiche un **code `DUO-…`** : l'envoyer à l'autre personne (il est aussi dans Réglages → « Code pour … »).
+4. **Téléphone 2** : installer l'app, puis « **J'ai un code de ma moitié** » → coller → choisir son prénom.
+
+## Sécurité
+
+- Le jeton n'est stocké que sur vos deux téléphones, jamais dans le code.
+- Il n'a accès qu'au dépôt `duo-data`. On peut le révoquer à tout moment sur GitHub.
+- Le code `DUO-…` contient le jeton : ne l'envoyez qu'à votre moitié.
+- Chaque modification crée un commit dans `duo-data`, ce qui donne un historique complet et la possibilité de revenir en arrière.
+
+## Développement local
+
+```powershell
+python -m http.server 5173
+```
+
+Puis ouvrir <http://localhost:5173>. Le service worker met les fichiers en cache : après une modification, recharger deux fois, ou vider le cache du site.
+
+## Prochaine étape possible
+
+Vraies notifications push (app fermée), via une GitHub Action déclenchée à chaque commit sur `duo-data`. C'est possible sur iPhone (iOS 16.4 ou plus, app installée) et sur Android.
