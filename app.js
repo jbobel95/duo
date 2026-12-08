@@ -1333,6 +1333,8 @@ function init() {
   // synchro au retour dans l'app / au retour du réseau
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync(); renderHeader(); }
+    // On quitte l'app : on envoie tout de suite ce qui attend, pour que l'autre reçoive sa notification
+    else if (store.dirty && store.synced) { clearTimeout(store.pushTimer); store.sync(); }
   });
   window.addEventListener('online', () => store.sync());
   window.addEventListener('offline', () => store.synced && store.setStatus('offline'));
