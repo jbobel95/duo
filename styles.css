@@ -173,6 +173,18 @@ h1 { margin: 0; font-size: 36px; line-height: 1.02; font-weight: 800; letter-spa
 /* ---------------------------------------------------------------- bulles des listes */
 .bubbles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .bubbles > .empty { grid-column: 1 / -1; }
+.bb-cell { position: relative; display: grid; min-width: 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.bb-hold { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 14px; border-radius: 28px; background: color-mix(in srgb, var(--bg) 72%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: hold-in .22s var(--spring); }
+.bb-hold button { min-height: 48px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 15px; font-weight: 700; }
+.bb-hold .ic { width: 19px; height: 19px; }
+.bb-del { color: #fff; background: #d92d4a; box-shadow: 0 10px 20px -10px #d92d4a; }
+.bb-cancel { color: var(--text); background: var(--item); border: 1px solid var(--line-2); }
+@keyframes hold-in { from { opacity: 0; transform: scale(.92); } }
+.del-list { width: 100%; min-height: 48px; margin-top: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 700; color: #d92d4a; border-radius: 16px; transition: background .2s, transform .2s var(--spring); }
+.del-list .ic { width: 19px; height: 19px; }
+.del-list:active { transform: scale(.97); background: color-mix(in srgb, #d92d4a 12%, transparent); }
+:root[data-theme="dark"] .del-list { color: #ff7a90; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .del-list { color: #ff7a90; } }
 .bubble {
   position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 176px; padding: 16px; border-radius: 28px; text-align: left;
   background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow); transition: transform .25s var(--spring);

@@ -527,6 +527,45 @@ function addItem(text) {
   haptic(6);
 }
 
+// Appui long sur une case : « Supprimer » s'affiche dessus
+let holdList = null;
+const holdMenu = () => `<div class="bb-hold"><button type="button" class="bb-del" data-holddel>${ic('trash')} Supprimer</button><button type="button" class="bb-cancel" data-holdcancel>Annuler</button></div>`;
+function closeHold() { holdList = null; $('#listHome .bb-hold')?.remove(); }
+function openHold(cell) {
+  const id = $('[data-list]', cell).dataset.list;
+  if (holdList === id) return;
+  closeHold();
+  holdList = id;
+  haptic([12, 30, 12]);
+  cell.insertAdjacentHTML('beforeend', holdMenu());
+}
+function initHold() {
+  const home = $('#listHome');
+  let timer = 0, x = 0, y = 0, swallow = false;
+  const stop = () => clearTimeout(timer);
+  document.addEventListener('pointerdown', e => {
+    swallow = false; stop();
+    if (holdList && !e.target.closest('.bb-hold')) { closeHold(); swallow = !!e.target.closest('#listHome'); return; }
+    const cell = e.target.closest('#listHome .bb-cell');
+    if (!cell || holdList || e.button) return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => { swallow = true; openHold(cell); }, 450);
+  });
+  document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  document.addEventListener('pointerup', stop);
+  document.addEventListener('pointercancel', stop);
+  // Android ouvre son propre menu à l'appui long (et clic droit sur ordinateur)
+  home.addEventListener('contextmenu', e => {
+    const cell = e.target.closest('.bb-cell'); if (!cell) return;
+    e.preventDefault(); stop(); swallow = true; openHold(cell);
+  });
+  // le doigt qui se relève après l'appui long ne doit ni ouvrir la liste ni toucher « Supprimer »
+  home.addEventListener('click', e => { if (swallow) { swallow = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  home.addEventListener('click', e => {
+    if (e.target.closest('[data-holdcancel]')) return closeHold();
+    if (e.target.closest('[data-holddel]')) { const l = listById(holdList); closeHold(); haptic([10, 40, 10]); if (l) deleteList(l); }
+  });
+}
 function renderHome() {
   const lists = shownLists();
   if (!lists.length) {
@@ -538,12 +577,12 @@ function renderHome() {
     const todo = items.filter(i => !i.done).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const pct = items.length ? Math.round((1 - todo.length / items.length) * 100) : 0;
     const peek = todo.length ? todo.slice(0, 3).map(i => i.name).join(', ') : items.length ? `${K.all} 🎉` : K.none;
-    return `<button type="button" class="bubble bb-${l.kind}" data-list="${esc(l.id)}" aria-label="${esc(l.name)}, ${todo.length} ${K.word[todo.length > 1 ? 1 : 0]} ${K.todo}">
+    return `<div class="bb-cell"><button type="button" class="bubble bb-${l.kind}" data-list="${esc(l.id)}" aria-label="${esc(l.name)}, ${todo.length} ${K.word[todo.length > 1 ? 1 : 0]} ${K.todo}">
       <span class="bb-top"><span class="bb-ico">${esc(l.emoji)}</span>${todo.length ? `<b class="bb-count">${todo.length}</b>` : ''}</span>
       <span class="bb-name">${esc(l.name)}</span>
       <span class="bb-peek">${esc(peek)}</span>
       <span class="bb-bar"><i style="width:${pct}%"></i></span>
-    </button>`;
+    </button>${l.id === holdList ? holdMenu() : ''}</div>`;
   }).join('');
 }
 
@@ -595,7 +634,7 @@ function renderCourses() {
     }
     html += `<p class="tip">Touche pour cocher · glisse vers la gauche pour supprimer${L.kind === 'todo' ? '<br>Touche les avatars pour modifier la tâche' : ''}</p>`;
   }
-  $('#coursesList').innerHTML = html;
+  $('#coursesList').innerHTML = html + `<button type="button" class="del-list" data-dellist>${ic('trash')} Supprimer la liste</button>`;
   firstCourses = false;
   renderSuggest();
 }
@@ -684,9 +723,9 @@ function openListSheet(l) {
     <div class="field-label">Icône</div>
     <div class="emoji-grid">${emojis.map(e => `<button type="button" class="emoji-opt ${e === emoji ? 'on' : ''}" data-emoji="${esc(e)}">${esc(e)}</button>`).join('')}</div>
     <div class="sheet-actions">
-      ${l ? `<button class="btn ghost danger" data-del aria-label="Supprimer la liste">${ic('trash')}</button>` : ''}
       <button class="btn primary" data-save>${l ? 'Enregistrer' : 'Créer la liste'}</button>
-    </div>`, {
+    </div>
+    ${l ? `<button type="button" class="del-list" data-del>${ic('trash')} Supprimer la liste</button>` : ''}`, {
     onMount(sheet, close) {
       const inp = $('#lName', sheet);
       $('.emoji-grid', sheet).addEventListener('click', e => {
@@ -1528,12 +1567,14 @@ function init() {
   // listes
   $('#listBack').innerHTML = `${ic('back')} Nos listes`;
   $('#listBack').addEventListener('click', () => { haptic(5); goHome(); });
+  initHold();
   $('#listHome').addEventListener('click', e => {
     if (e.target.closest('[data-newlist]')) { haptic(5); return openListSheet(null); }
     const b = e.target.closest('[data-list]');
     if (b) { haptic(5); openList(b.dataset.list); }
   });
   window.addEventListener('popstate', () => { if (!$('#app').hidden && (history.state?.list || null) !== curList) showList(history.state?.list || null); });
+  $('#coursesList').addEventListener('click', e => { if (e.target.closest('[data-dellist]')) { haptic([10, 40, 10]); deleteList(activeList()); } });
   $('#listMore').addEventListener('click', () => { haptic(5); openListSheet(activeList()); });
   $('#whoRow').addEventListener('click', e => {
     const b = e.target.closest('[data-who]'); if (!b) return;
