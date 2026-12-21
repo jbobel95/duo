@@ -156,7 +156,11 @@ public class DuoWidget extends AppWidgetProvider {
             v.setViewVisibility(R.id.label_due, d.accounts ? View.VISIBLE : View.GONE);
             v.setViewVisibility(R.id.amount_due, d.accounts ? View.VISIBLE : View.INVISIBLE);
             v.setTextViewText(R.id.label_due, due ? dueLabel : oweLabel);
-            v.setTextViewText(R.id.amount_due, Data.money(due ? d.owesMe : d.iOwe));
+            String amount = Data.money(due ? d.owesMe : d.iOwe);
+            v.setTextViewText(R.id.amount_due, amount);
+            // un grand montant rétrécit pour tenir à côté de « actualiser » (un caractère fait un peu plus d'une demi-hauteur)
+            float fit = (w - 62) / (amount.length() * 0.54f * c.getResources().getConfiguration().fontScale);
+            v.setTextViewTextSize(R.id.amount_due, android.util.TypedValue.COMPLEX_UNIT_SP, Math.max(9, Math.min(20, fit)));
             if (d.accounts) v.setOnClickPendingIntent(R.id.right, depenses);
         } else {
             v.setViewVisibility(R.id.right, d.accounts ? View.VISIBLE : View.GONE);

@@ -11,9 +11,7 @@ adb logcat -c
 if [ "$PART" = affichage ]; then
 k=0
 S() { k=$((k+1)); adb shell am force-stop be.duo.widget; adb shell am start -W -n be.duo.widget/.MainActivity --ez demo true "$@"; sleep 3; unstick; adb exec-out screencap -p > shot$k.png; echo "VUE $k: $*"; }
-S --ez bcp true; S --ez bcp true --es theme crottes; S --es theme chats; S --es theme clair --ez bcp true
-S --es off jours,question,bouton; S --es off comptes,bouton --es theme canards; S --es off jours,question,listes,dates,coeurs,comptes,bouton; S --es off comptes --ez bcp true --es theme fantomes
-S --es theme coeurs; S --es theme dinos; S --es theme pizza; S --es theme peches
+S --ez bcp true; S --ez bcp true --es theme crottes; S --es theme chats; S --es off comptes --ez bcp true --es theme fantomes
 echo "=== plantages"; adb logcat -d -b crash | tail -40; exit 0
 fi
 for essai in 1 2 3; do
