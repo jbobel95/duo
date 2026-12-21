@@ -1039,7 +1039,7 @@ function openSettings() {
       </div>
       <p class="foot" style="margin-top:8px;text-align:left;padding-left:4px">Android demande une fois d'autoriser Chrome : accepte. Si le Samsung refuse : Paramètres → Sécurité et confidentialité → « Blocage automatique », coupe-le, installe, puis réactive-le.</p>`
       : `<div class="group-card"><div class="row"><span class="muted" style="line-height:1.5">
-        <b>iPhone</b> : installe l'app gratuite <b>Scriptable</b>, copie le script ci-dessous, colle-le dans un nouveau script Scriptable, lance-le une fois, puis ajoute un widget Scriptable (petit, moyen ou grand).<br>
+        <b>iPhone</b> : installe l'app gratuite <b>Scriptable</b>, copie le script ci-dessous, colle-le dans un nouveau script Scriptable, lance-le une fois, puis ajoute un widget Scriptable (petit, moyen ou grand). Ensuite il se met à jour tout seul.<br>
         <b>Samsung</b> : ouvre ces réglages sur le Samsung, l'installation se fait en 3 étapes.</span></div></div>
       <div class="stack" style="margin-top:12px"><button class="btn ghost block" data-a="widget">${ic('copy')} Copier le script du widget iPhone</button></div>`}
     </div>` : ''}

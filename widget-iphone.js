@@ -69,18 +69,59 @@ async function load(cfg, force) {
   }
 }
 
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Mêmes listes et même ordre que dans Duo ; seulement celles où il reste quelque chose
+const BASE_LISTS = [
+  { id: 'courses', name: 'Courses', emoji: '🛒', kind: 'shop' },
+  { id: 'todo', name: 'À faire', emoji: '✅', kind: 'todo' },
+];
+const KINDS = ['shop', 'todo', 'free'];
+function openLists(data, live) {
+  const rank = l => (KINDS.includes(l.kind) ? KINDS.indexOf(l.kind) : 2);
+  const base = BASE_LISTS.map(b => ({ ...b, ...((data.lists || {})[b.id] || {}), id: b.id, kind: b.kind }));
+  const mine = live(data.lists).filter(l => !BASE_LISTS.some(b => b.id === l.id)).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+  const items = live(data.items), tasks = live(data.tasks);
+  return [...base, ...mine].filter(l => !l.hidden).sort((x, y) => rank(x) - rank(y)).map(l => ({
+    title: `${l.emoji || '📝'} ${l.name}`,
+    url: APP_URL + (l.id === 'courses' ? '#courses' : '#liste-' + encodeURIComponent(l.id)),
+    items: (l.id === 'courses' ? items : tasks.filter(t => t.list === l.id)).filter(t => !t.done)
+      .sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)).map(t => t.name + (t.qty > 1 ? ` ×${t.qty}` : '')),
+  })).filter(l => l.items.length);
+}
+
 function summary(data, me) {
   const live = o => Object.values(o || {}).filter(r => !r.deleted);
   const names = (data.meta && data.meta.names) || { a: '?', b: '?' };
-  const other = me === 'a' ? 'b' : 'a';
-  const todo = live(data.items).filter(i => !i.done).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  const other = me === 'a' ? 'b' : 'a', o = names[other];
   const owed = x => (x.split === 'half' ? Math.round(x.amount / 2) : x.amount);
-  const open = live(data.expenses).filter(x => x.split !== 'settle' && !x.settled)
-    .sort((x, y) => (y.date || '').localeCompare(x.date || '') || (y.createdAt || 0) - (x.createdAt || 0));
+  const open = live(data.expenses).filter(x => x.split !== 'settle' && !x.settled);
   const iOwe = open.filter(x => x.payer === other).reduce((s, x) => s + owed(x), 0); // payer = à qui on doit
   const owesMe = open.filter(x => x.payer === me).reduce((s, x) => s + owed(x), 0);
-  const recent = open.slice(0, 3).map(x => ({ title: x.title || 'Dépense', amount: owed(x), mine: x.payer === other }));
-  return { todo, iOwe, owesMe, recent, otherName: names[other] };
+  const ans = who => { const r = (data.answers || {})[`${today()}|${who}`]; return r && !r.deleted ? r : null; };
+  const mine = ans(me), theirs = ans(other);
+  const quiz = theirs && !mine ? { short: `👀 ${o} a répondu !`, long: `👀 ${o} a répondu à la question du jour`, sub: 'Réponds pour voir sa réponse' }
+    : theirs ? { short: '💬 Réponses dévoilées', long: '💬 Vos deux réponses sont dévoilées', sub: theirs.q }
+    : mine ? { short: `⏳ ${o} doit répondre`, long: `⏳ ${o} n'a pas encore répondu`, sub: mine.q }
+    : { short: '❓ Question du jour', long: "❓ La question du jour t'attend", sub: 'Réponds en premier' };
+  return { lists: openLists(data, live), quiz, iOwe, owesMe, otherName: o };
+}
+
+/** Répartit la place : d'abord toutes les listes avec leur nombre, puis leur contenu tant qu'il reste des lignes. */
+function plan(lists, room) {
+  if (lists.length > room) {
+    const n = Math.max(0, room - 1), rest = lists.length - n;
+    return { shown: lists.slice(0, n).map(l => ({ ...l, take: 0 })), rest };
+  }
+  const shown = lists.map(l => ({ ...l, take: 0 }));
+  for (let left = room - lists.length, moved = true; left > 0 && moved;) {
+    moved = false;
+    for (const l of shown) if (left > 0 && l.take < l.items.length) { l.take++; left--; moved = true; }
+  }
+  return { shown, rest: 0 };
 }
 
 // ---------- affichage ----------
@@ -93,7 +134,7 @@ function base() {
   g.endPoint = new Point(1, 1);
   w.backgroundGradient = g;
   w.setPadding(14, 14, 14, 14);
-  w.url = APP_URL + '#courses';
+  w.url = APP_URL + '#nous';
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
   return w;
 }
@@ -107,129 +148,99 @@ function text(stack, str, size, opts = {}) {
   return t;
 }
 
-function header(stack, label, symbol, size = 12) {
-  const h = stack.addStack();
-  h.centerAlignContent();
-  const img = h.addImage(SFSymbol.named(symbol).image);
-  img.imageSize = new Size(size + 1, size + 1);
-  img.tintColor = SOFT;
-  h.addSpacer(5);
-  text(h, label, size, { color: SOFT });
-  return h;
+const countLists = n => (n > 1 ? `${n} listes en cours` : '1 liste en cours');
+
+function listLines(stack, s, room, size = 13, gap = 0) {
+  if (!s.lists.length) { text(stack, 'Listes vides ✓', size, { bold: true }); return; }
+  const { shown, rest } = plan(s.lists, room);
+  shown.forEach((l, i) => {
+    if (i && gap) stack.addSpacer(gap);
+    const h = stack.addStack();
+    h.url = l.url;
+    h.centerAlignContent();
+    text(h, l.title, size, { bold: true });
+    h.addSpacer(6);
+    text(h, String(l.items.length), size, { bold: true, color: SOFT });
+    for (const it of l.items.slice(0, l.take)) text(stack, `• ${it}`, size - 1, { color: SOFT });
+  });
+  if (rest) text(stack, `+ ${rest} autre${rest > 1 ? 's' : ''} liste${rest > 1 ? 's' : ''}`, size - 1, { color: SOFT });
 }
 
-const countLabel = n => (n === 0 ? 'Tout est pris ✓' : `${n} article${n > 1 ? 's' : ''}`);
-
-function itemsList(stack, todo, max, size = 13) {
-  for (const it of todo.slice(0, max)) text(stack, `• ${it.name}`, size, { color: SOFT });
-}
-
-function more(stack, n, shown) {
-  if (n > shown) text(stack, `+ ${n - shown} autre${n - shown > 1 ? 's' : ''}`, 12, { color: SOFT });
-}
-
-// Ce que je dois à l'autre en priorité, sinon ce qu'on me doit
-function debtLine(stack, s, size = 12) {
-  if (s.iOwe) return text(stack, `Tu dois ${money(s.iOwe)} à ${s.otherName}`, size, { bold: true, lines: 2, min: 0.8 });
-  if (s.owesMe) return text(stack, `${s.otherName} te doit ${money(s.owesMe)}`, size, { bold: true, lines: 2, min: 0.8 });
-  return text(stack, 'Comptes à zéro ✓', size, { bold: true });
-}
-
-function amountBox(stack, label, amount) {
+function amountBox(stack, label, amount, big) {
   const b = stack.addStack();
   b.layoutVertically();
-  b.backgroundColor = new Color('#ffffff', 0.16);
+  b.backgroundColor = new Color('#ffffff', big ? 0.24 : 0.14);
   b.cornerRadius = 12;
-  b.setPadding(8, 10, 8, 10);
-  text(b, label, 11, { color: SOFT, min: 0.7 });
-  text(b, money(amount), 18, { bold: true, min: 0.6 });
+  b.setPadding(6, 10, 6, 10);
+  b.url = APP_URL + '#depenses';
+  text(b, label, 11, { color: big ? WHITE : SOFT, min: 0.7 });
+  text(b, money(amount), big ? 20 : 15, { bold: true, min: 0.6 });
   return b;
 }
 
-// PETIT : nombre d'articles, les 2 premiers, et ce que je dois
+/** Ce qu'on doit me rembourser d'abord ; ce que je dois seulement s'il y a quelque chose. */
+function amounts(stack, s, gap) {
+  if (s.owesMe || !s.iOwe) amountBox(stack, s.owesMe ? `${s.otherName} te doit` : 'Comptes à zéro ✓', s.owesMe, true);
+  if (s.owesMe && s.iOwe) stack.addSpacer(gap);
+  if (s.iOwe) amountBox(stack, `Tu dois à ${s.otherName}`, s.iOwe, !s.owesMe);
+}
+
+// PETIT : la question du jour, les listes avec leur nombre, et le montant
 function small(s) {
   const w = base();
-  header(w, 'Courses', 'cart.fill');
-  w.addSpacer(2);
-  text(w, countLabel(s.todo.length), s.todo.length ? 20 : 16, { bold: true, min: 0.7 });
-  w.addSpacer(3);
-  itemsList(w, s.todo, 2, 12);
+  text(w, s.quiz.short, 13, { bold: true, min: 0.65 });
+  w.addSpacer(7);
+  listLines(w, s, 4, 13);
   w.addSpacer();
-  debtLine(w, s, 12);
+  const due = s.owesMe || !s.iOwe;
+  text(w, s.owesMe ? `${s.otherName} te doit` : s.iOwe ? `Tu dois à ${s.otherName}` : 'Comptes à zéro ✓', 11, { min: 0.7 });
+  if (s.owesMe || s.iOwe) text(w, money(due ? s.owesMe : s.iOwe), 20, { bold: true, min: 0.6 });
   return w;
 }
 
-// MOYEN : 4 courses à gauche, les deux montants à droite
+// MOYEN : la question en haut, les listes à gauche, les montants à droite
 function medium(s) {
   const w = base();
+  const q = w.addStack();
+  q.url = APP_URL + '#nous';
+  text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
+  w.addSpacer(8);
   const row = w.addStack();
   const left = row.addStack();
   left.layoutVertically();
-  header(left, 'Courses', 'cart.fill');
-  left.addSpacer(2);
-  text(left, countLabel(s.todo.length), s.todo.length ? 20 : 16, { bold: true, min: 0.7 });
-  left.addSpacer(3);
-  itemsList(left, s.todo, 4, 12);
-  more(left, s.todo.length, 4);
-  left.addSpacer();
-  row.addSpacer(12);
+  listLines(left, s, 5, 13, 3);
+  row.addSpacer();
   const right = row.addStack();
   right.layoutVertically();
-  right.url = APP_URL + '#depenses';
-  header(right, 'Dépenses', 'eurosign.circle.fill');
-  right.addSpacer(6);
-  amountBox(right, `Tu dois à ${s.otherName}`, s.iOwe);
-  right.addSpacer(6);
-  amountBox(right, `${s.otherName} te doit`, s.owesMe);
-  right.addSpacer();
+  amounts(right, s, 5);
+  w.addSpacer();
   return w;
 }
 
-// GRAND : jusqu'à 12 courses sur deux colonnes, les deux montants et les 3 dernières dettes
+// GRAND : la question avec son texte, toutes les listes et leur contenu, les montants
 function large(s) {
   const w = base();
   w.setPadding(16, 16, 16, 16);
-  const top = w.addStack();
-  top.centerAlignContent();
-  header(top, 'Duo', 'heart.fill', 13);
-  top.addSpacer();
-  const df = new DateFormatter(); df.dateFormat = 'HH:mm';
-  text(top, `à jour à ${df.string(new Date())}`, 11, { color: SOFT });
-  w.addSpacer(10);
-
-  header(w, 'Courses', 'cart.fill');
-  w.addSpacer(2);
-  text(w, countLabel(s.todo.length), 22, { bold: true, min: 0.7 });
-  w.addSpacer(4);
-  const cols = w.addStack();
-  const c1 = cols.addStack(); c1.layoutVertically();
-  cols.addSpacer(10);
-  const c2 = cols.addStack(); c2.layoutVertically();
-  cols.addSpacer();
-  itemsList(c1, s.todo.slice(0, 6), 6, 13);
-  itemsList(c2, s.todo.slice(6, 12), 6, 13);
-  more(w, s.todo.length, 12);
-
+  const q = w.addStack();
+  q.layoutVertically();
+  q.url = APP_URL + '#nous';
+  q.backgroundColor = new Color('#ffffff', 0.18);
+  q.cornerRadius = 14;
+  q.setPadding(9, 12, 9, 12);
+  const line = q.addStack();
+  text(line, s.quiz.long, 14, { bold: true, min: 0.7 });
+  line.addSpacer();
+  text(q, s.quiz.sub || '', 12, { color: SOFT, lines: 2 });
+  w.addSpacer(12);
+  if (s.lists.length) { text(w, countLists(s.lists.length), 12, { color: SOFT }); w.addSpacer(4); }
+  listLines(w, s, 8, 15, 3);
   w.addSpacer();
-  const deb = w.addStack();
-  deb.layoutVertically();
-  deb.url = APP_URL + '#depenses';
-  header(deb, 'Dépenses', 'eurosign.circle.fill');
-  deb.addSpacer(6);
-  const boxes = deb.addStack();
-  amountBox(boxes, `Tu dois à ${s.otherName}`, s.iOwe);
-  boxes.addSpacer(8);
-  amountBox(boxes, `${s.otherName} te doit`, s.owesMe);
+  const boxes = w.addStack();
+  boxes.bottomAlignContent();
+  amounts(boxes, s, 8);
   boxes.addSpacer();
-  if (s.recent.length) {
-    deb.addSpacer(6);
-    for (const r of s.recent) {
-      const line = deb.addStack();
-      text(line, `• ${r.title}`, 12, { color: SOFT, min: 0.8 });
-      line.addSpacer();
-      text(line, `${r.mine ? 'tu dois' : 'on te doit'} ${money(r.amount)}`, 12, { color: SOFT });
-    }
-  }
+  const df = new DateFormatter(); df.dateFormat = 'HH:mm';
+  text(boxes, df.string(new Date()), 11, { color: SOFT });
   return w;
 }
 
@@ -241,11 +252,31 @@ function build(s, family) {
 
 function message(msg) {
   const w = base();
-  header(w, 'Duo', 'heart.fill');
+  text(w, 'Duo 💜', 15, { bold: true });
   w.addSpacer(6);
   text(w, msg, 13, { lines: 4, min: 0.8 });
   w.url = undefined;
   return w;
+}
+
+// ---------- mise à jour du script ----------
+// Toutes les 6 heures, le script se remplace par la version publiée avec Duo (même site que l'app, rien d'autre).
+async function selfUpdate() {
+  try {
+    const stamp = fm.joinPath(fm.cacheDirectory(), 'duo-widget-maj.txt');
+    if (fm.fileExists(stamp) && Date.now() - Number(fm.readString(stamp)) < 6 * 3600 * 1000) return;
+    const r = new Request(APP_URL + 'widget-iphone.js');
+    r.timeoutInterval = 6;
+    const code = await r.loadString();
+    // on n'accepte qu'un script Duo complet
+    if (r.response.statusCode !== 200 || !code.startsWith('// Duo — widget') || !code.trimEnd().endsWith('Script.complete();')) return;
+    const file = module.filename, files = file.includes('Mobile Documents') ? FileManager.iCloud() : fm;
+    const old = files.readString(file), at = old.indexOf('// Duo — widget');
+    if (at < 0) return;
+    const next = old.slice(0, at) + code; // garde l'icône et la couleur choisies dans Scriptable
+    if (next !== old) files.writeString(file, next);
+    fm.writeString(stamp, String(Date.now()));
+  } catch (e) { /* hors ligne : on réessaiera */ }
 }
 
 // ---------- lancement ----------
@@ -286,4 +317,5 @@ async function main() {
 }
 
 await main();
+await selfUpdate();
 Script.complete();

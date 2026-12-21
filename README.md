@@ -75,6 +75,13 @@ Le dépôt privé `duo-data` contient les tâches GitHub qui envoient les notifi
 
 Si l'abonnement d'un téléphone expire, l'app le recrée toute seule à la prochaine ouverture.
 
+## Widgets
+
+Question du jour, listes en cours (avec leur contenu s'il y a la place) et montants à rembourser.
+
+- **iPhone** : `widget-iphone.js`, à coller une fois dans Scriptable ; il se met ensuite à jour tout seul depuis le site.
+- **Samsung** : app compagnon `android-widget/`, à réinstaller quand elle change.
+
 ## Publier une nouvelle version
 
 1. Augmenter `CACHE` dans `sw.js` (ex. `duo-v11`), puis pousser sur `main`.
