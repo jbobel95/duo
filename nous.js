@@ -75,21 +75,19 @@ export function createNous(ui) {
     o.start(t); lfo.start(t); o.stop(t + d + 0.02); lfo.stop(t + d + 0.02);
   }
 
-  /** Le prout silencieux : « fff… fffff », deux petits souffles, comme si on se retenait. Plus il est chargé, plus il est long. */
+  /** Le prout silencieux : « pssst », un filet d'air fin et régulier. Plus il est chargé, plus il est long. */
   function pfft(a, t, n) {
-    const sr = a.sampleRate, N = Math.ceil(sr * (1.6 + (n - 1) * 0.12));
-    const at = (pts, k) => { let i = 1; while (i < pts.length - 1 && k > pts[i][0]) i++; const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((y1 - y0) * (k - x0)) / (x1 - x0); };
-    const cut = [[0, 1500], [0.5, 2100], [1, 1100]], amp = [[0, 0], [0.1, 0.7], [0.2, 0.55], [0.3, 0], [0.42, 0], [0.55, 1], [0.75, 0.6], [1, 0]];
-    const b = a.createBuffer(1, N, sr), x = b.getChannelData(0), s = a.createBufferSource(), ch = 1 - Math.exp(-2 * Math.PI * 300 / sr);
-    let l1 = 0, l2 = 0, h = 0, wob = 0, max = 0;
+    const sr = a.sampleRate, d = 0.8 + (n - 1) * 0.12, N = Math.ceil(sr * d);
+    const b = a.createBuffer(1, N, sr), x = b.getChannelData(0), s = a.createBufferSource();
+    const cl = 1 - Math.exp(-2 * Math.PI * 4500 / sr), ch = 1 - Math.exp(-2 * Math.PI * 1800 / sr);
+    let l1 = 0, l2 = 0, l3 = 0, h1 = 0, h2 = 0, max = 0;
     for (let i = 0; i < N; i++) {
-      const k = i / N, c = 1 - Math.exp(-2 * Math.PI * at(cut, k) / sr), e = at(amp, k);
-      l1 += c * (Math.random() * 2 - 1 - l1); l2 += c * (l1 - l2); h += ch * (l2 - h);
-      wob += 0.0006 * ((Math.random() * 2 - 1) * 4 - wob); // l'air n'est jamais tout à fait régulier
-      x[i] = (l2 - h) * (1 + wob) * e * Math.sqrt(e);
+      l1 += cl * (Math.random() * 2 - 1 - l1); l2 += cl * (l1 - l2); l3 += cl * (l2 - l3); // ni trop aigu…
+      h1 += ch * (l3 - h1); const u = l3 - h1; h2 += ch * (u - h2);                        // …ni grave
+      x[i] = (u - h2) * Math.min(1, i / sr / 0.02, (d - i / sr) / 0.06);
       max = Math.max(max, Math.abs(x[i]));
     }
-    for (let i = 0; i < N; i++) x[i] *= 0.24 / max;
+    for (let i = 0; i < N; i++) x[i] *= 0.16 / max;
     s.buffer = b; s.connect(a.destination); s.start(t);
   }
 
