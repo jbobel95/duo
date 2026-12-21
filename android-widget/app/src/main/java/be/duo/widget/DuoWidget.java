@@ -98,7 +98,7 @@ public class DuoWidget extends AppWidgetProvider {
         int wait = Hearts.pending(c, cfg.me);
         boolean sent = wait == 0 && Hearts.justSent(c);
         v.setInt(R.id.heart, "setBackgroundResource", light ? R.drawable.heart_clair : R.drawable.heart);
-        v.setTextViewText(R.id.heart, wait > 0 ? "💜 +" + wait : sent ? (large ? "Envoyé ✓" : "✓") : large ? "Envoyer 💜" : "💜");
+        v.setTextViewText(R.id.heart, wait > 0 ? "💜 +" + wait : sent ? (small || large ? "Envoyé ✓" : "✓") : small || large ? "Envoyer 💜" : "💜");
         v.setContentDescription(R.id.heart, wait > 0 ? wait + " en cours d'envoi" : "Envoyer un cœur à " + d.other);
         v.setOnClickPendingIntent(R.id.heart,
                 PendingIntent.getBroadcast(c, 8, new Intent(c, DuoWidget.class).setAction(HEART), FLAGS));
@@ -119,11 +119,12 @@ public class DuoWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.heart, d.heart ? View.VISIBLE : View.GONE);
         v.setTextViewText(R.id.quiz, small ? d.quizShort : large || !us ? d.quiz : w < 310 ? d.quizMini : d.quizShort);
         // Place restante pour les listes : une ligne fait 18 dp
-        int used = small ? 28 + (us ? 17 : 0) + (quiz ? 21 : 0) + (d.accounts || d.heart ? 50 : 20)
+        int used = small ? 28 + (us ? 17 : 0) + (quiz ? 21 : us ? 5 : 0) + (d.accounts ? 44 : 28) + (d.heart ? 35 : 0)
                 : large ? 96 + (us ? 24 : 0) + (quiz ? 50 : 0) + (d.accounts ? 62 : 0) + (d.heart ? 8 : 0)
                 : 64 + (d.heart ? 34 : us || quiz ? 20 : 0);
         int n = d.lists.size(), room = Math.max(0, (h - used) / 18);
         v.removeAllViews(R.id.rows);
+        if (small) v.setViewPadding(R.id.rows, 0, us && !quiz ? Math.round(5 * c.getResources().getDisplayMetrics().density) : 0, 0, 0);
         if (Updater.waiting(c)) {
             RemoteViews up = row(c, R.layout.widget_list, "⬆ Mise à jour : touche ici", ink);
             up.setOnClickPendingIntent(R.id.row, PendingIntent.getActivity(c, 7, new Intent(c, MainActivity.class), FLAGS));
@@ -152,10 +153,14 @@ public class DuoWidget extends AppWidgetProvider {
         boolean due = d.owesMe > 0;
         String dueLabel = d.other + " te doit", oweLabel = "Tu dois à " + d.other;
         if (small) {
-            v.setViewVisibility(R.id.label_due, d.accounts ? View.VISIBLE : View.INVISIBLE);
-            v.setViewVisibility(R.id.amount_due, d.accounts ? View.VISIBLE : d.heart ? View.INVISIBLE : View.GONE);
+            v.setViewVisibility(R.id.label_due, d.accounts ? View.VISIBLE : View.GONE);
+            v.setViewVisibility(R.id.amount_due, d.accounts ? View.VISIBLE : View.INVISIBLE);
             v.setTextViewText(R.id.label_due, due ? dueLabel : oweLabel);
-            v.setTextViewText(R.id.amount_due, Data.money(due ? d.owesMe : d.iOwe));
+            String amount = Data.money(due ? d.owesMe : d.iOwe);
+            v.setTextViewText(R.id.amount_due, amount);
+            // un grand montant rétrécit pour tenir à côté de « actualiser » (un caractère fait un peu plus d'une demi-hauteur)
+            float fit = (w - 62) / (amount.length() * 0.54f * c.getResources().getConfiguration().fontScale);
+            v.setTextViewTextSize(R.id.amount_due, android.util.TypedValue.COMPLEX_UNIT_SP, Math.max(9, Math.min(20, fit)));
             if (d.accounts) v.setOnClickPendingIntent(R.id.right, depenses);
         } else {
             v.setViewVisibility(R.id.right, d.accounts ? View.VISIBLE : View.GONE);
@@ -168,6 +173,7 @@ public class DuoWidget extends AppWidgetProvider {
             v.setTextViewText(R.id.amount_owe, Data.money(d.iOwe));
             v.setOnClickPendingIntent(R.id.right, depenses);
             if (large) {
+                v.setViewVisibility(R.id.gap, due && owe ? View.VISIBLE : View.GONE);
                 v.setViewVisibility(R.id.quiz_sub, quiz ? View.VISIBLE : View.GONE);
                 v.setTextViewText(R.id.quiz_sub, d.quizSub);
                 v.setTextViewText(R.id.count, n == 0 ? "" : n > 1 ? n + " listes en cours" : "1 liste en cours");
