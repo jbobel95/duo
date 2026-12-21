@@ -79,7 +79,7 @@ Si l'abonnement d'un téléphone expire, l'app le recrée toute seule à la proc
 
 Jours ensemble, question du jour, listes en cours (avec leur contenu s'il y a la place) et montants à rembourser.
 
-Cœur 💜 : s'envoie sans ouvrir Duo. Sur Samsung, l'envoi est direct (les touches rapprochées sont regroupées). Sur iPhone, pas de bouton dans le widget : un raccourci Apple lance le script avec le paramètre `coeur` (« Run In App » désactivé). Chaque widget a son propre compteur dans `pokes`.
+Cœur 💜 : s'envoie sans ouvrir Duo. Sur Samsung, l'envoi est direct (les touches rapprochées sont regroupées). Sur iPhone, pas de bouton dans le widget : un raccourci Apple lance le script avec le texte `coeur` (ou `nez`, `fesses`, `prout`, `discret` pour les autres envois) (« Run In App » désactivé). Chaque widget a son propre compteur dans `pokes`.
 
 Contenu : Réglages → Widget → « Ce qui s'affiche » (`meta.widgetShow`, par personne). La question disparaît quand vous avez répondu tous les deux, les listes quand elles sont vides, les comptes quand ils sont à zéro. La place libre sert à une phrase au choix (`meta.widgetText`), aux prochaines dates et aux cœurs de la semaine.
 

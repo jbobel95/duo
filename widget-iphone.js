@@ -115,14 +115,22 @@ async function load(cfg, force) {
   }
 }
 
-// ---------- envoyer un cœur ----------
-// Pas de bouton dans le widget : un raccourci Apple lance ce script avec le paramètre « coeur », sans rien ouvrir.
+// ---------- envoyer un cœur (ou un autre envoi de l'onglet Nous) ----------
+// Pas de bouton dans le widget : un raccourci Apple lance ce script avec un mot (« coeur », « fesses »…), sans rien ouvrir.
+// Mêmes envois que POKES dans nous.js ; les mots acceptés sont en minuscules, sans accents.
+const SENDS = [
+  { id: 'coeur', words: ['coeur', 'cœur'], done: '💜 Cœur envoyé', fail: "Le cœur n'est pas parti" },
+  { id: 'nez', words: ['nez'], done: '👃 Doigt dans le nez envoyé', fail: "Le doigt dans le nez n'est pas parti" },
+  { id: 'fesses', words: ['fesses', 'fesse'], done: '🍑 Doigt dans les fesses envoyé', fail: "Le doigt dans les fesses n'est pas parti" },
+  { id: 'bruyant', words: ['prout', 'bruyant'], done: '💨 Prout bruyant envoyé', fail: "Le prout n'est pas parti" },
+  { id: 'silencieux', words: ['discret', 'silencieux'], done: '🤫 Prout silencieux envoyé', fail: "Le prout n'est pas parti" },
+];
 
-/** Ajoute un cœur au compteur de ce widget (« a|coeur|w… »), que Duo additionne à ceux des téléphones. */
-async function sendHeart(cfg) {
+/** Ajoute un envoi au compteur de ce widget (« a|coeur|w… »), que Duo additionne à ceux des téléphones. */
+async function sendHeart(cfg, type = 'coeur') {
   const DEV = KEY + '-id';
   if (!Keychain.contains(DEV)) Keychain.set(DEV, 'w' + UUID.string().slice(0, 8).toLowerCase());
-  const dev = Keychain.get(DEV), id = `${cfg.me}|coeur|${dev}`;
+  const dev = Keychain.get(DEV), id = `${cfg.me}|${type}|${dev}`;
   const call = async body => {
     const r = new Request(`https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}`);
     r.timeoutInterval = 12;
@@ -141,7 +149,7 @@ async function sendHeart(cfg) {
     const wk = iso(d), old = (data.pokes || {})[id] || {}, now = Date.now();
     data.pokes = data.pokes || {};
     data.pokes[id] = {
-      ...old, id, who: cfg.me, type: 'coeur', dev, total: (old.total || 0) + 1, wk, wn: (old.wk === wk ? old.wn || 0 : 0) + 1,
+      ...old, id, who: cfg.me, type, dev, total: (old.total || 0) + 1, wk, wn: (old.wk === wk ? old.wn || 0 : 0) + 1,
       deleted: false, createdAt: old.createdAt || now, updatedAt: Math.max(now, (old.updatedAt || 0) + 1), eb: cfg.me,
     };
     const name = ((data.meta.names || {})[cfg.me]) || 'Duo';
@@ -158,14 +166,14 @@ async function sendHeart(cfg) {
   throw new Error('Envoi impossible pour le moment, réessaie.');
 }
 
-/** Depuis l'app Raccourcis (action « Exécuter le script », paramètre « coeur ») : tout se passe sans rien ouvrir. */
-async function shortcutHeart(cfg) {
+/** Depuis l'app Raccourcis (action « Exécuter le script », texte « coeur », « fesses »…) : tout se passe sans rien ouvrir. */
+async function shortcutHeart(cfg, send = SENDS[0]) {
   if (!cfg) return 'Lance d’abord le script Duo dans Scriptable pour le connecter.';
   try {
-    const data = await sendHeart(cfg);
-    return `💜 Cœur envoyé à ${((data.meta.names || {})[cfg.me === 'a' ? 'b' : 'a']) || 'ta moitié'}`;
+    const data = await sendHeart(cfg, send.id);
+    return `${send.done} à ${((data.meta.names || {})[cfg.me === 'a' ? 'b' : 'a']) || 'ta moitié'}`;
   } catch (e) {
-    return `Le cœur n'est pas parti : ${e.message || e}`;
+    return `${send.fail} : ${e.message || e}`;
   }
 }
 
@@ -458,14 +466,16 @@ async function selfUpdate() {
 }
 
 // ---------- lancement ----------
-const fromShortcut = /^c(œ|oe)ur$/i.test(String(args.shortcutParameter || (args.plainTexts || [])[0] || '').trim());
+const word = String(args.shortcutParameter || (args.plainTexts || [])[0] || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const fromShortcut = SENDS.find(s => s.words.includes(word) || s.id === word) || null;
 async function main() {
   let cfg = readCfg();
-  if (fromShortcut) { Script.setShortcutOutput(await shortcutHeart(cfg)); return; }
+  if (fromShortcut) { Script.setShortcutOutput(await shortcutHeart(cfg, fromShortcut)); return; }
+  if (word && !config.runsInWidget) { Script.setShortcutOutput(`« ${word} » inconnu : écris coeur, nez, fesses, prout ou discret.`); return; }
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo · version 5';
+      a.title = 'Widget Duo · version 6';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
@@ -497,5 +507,5 @@ async function main() {
 }
 
 await main();
-if (!fromShortcut) await selfUpdate();
+if (!fromShortcut && !word) await selfUpdate();
 Script.complete();
