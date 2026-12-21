@@ -930,10 +930,8 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 .jx-game small { position: relative; font-size: 12.5px; font-weight: 600; opacity: .85; line-height: 1.3; }
 .jx-art { position: absolute; top: 12px; right: 12px; width: 64px; height: 64px; display: grid; place-items: center; }
 .jx-art svg { width: 64px; height: 64px; fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .2)); }
-.jx-game:not(.soon) .jx-art svg { animation: floaty 3s ease-in-out infinite; }
+.jx-game .jx-art svg { animation: floaty 3s ease-in-out infinite; }
 .jx-art i { font-style: normal; font-size: 40px; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .25)); }
-.jx-game.soon { filter: saturate(.55); opacity: .72; }
-.jx-game em { position: absolute; top: 12px; left: 12px; padding: 4px 9px; border-radius: 999px; font-style: normal; font-size: 11px; font-weight: 800; background: rgba(0, 0, 0, .22); }
 
 .jx-inv, .jx-live {
   position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border-radius: var(--r-xl); text-align: left;
@@ -1124,4 +1122,4 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 .jx-live-art.ds { font-size: 24px; background: linear-gradient(135deg, #5f9e1c, #d9b310); }
 .ds-inv { justify-items: center; padding-top: 18px; }
 .jx-inv-art { font-size: 64px; animation: floaty 3s ease-in-out infinite; }
-.ds-sc.r .jx-say { left: auto; right: 0; border-radius: 18px 6px 18px 18px; }
+.ds-sc.r .jx-say, .bn-sc.r .jx-say { left: auto; right: 0; border-radius: 18px 6px 18px 18px; }

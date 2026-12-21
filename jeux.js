@@ -10,10 +10,14 @@
 //          → créée par celui qui choisit le mot (manches impaires : celui qui a invité) ; ensuite seul celui qui devine y écrit.
 //   Un point par manche : à celui qui devine s'il trouve, sinon à celui qui a choisi le mot.
 // Ainsi les deux n'écrivent jamais en même temps dans le même enregistrement (la fusion garde le plus récent).
+// Blocus : voir blocus.js (parties `kind: 'blocus'`, coups `blocus-coups`).
+// Bataille navale : voir bataille.js (parties `kind: 'bataille'`, flottes `bataille-flotte`, tirs `bataille-tirs`).
 // Devine mon dessin : voir dessin.js (parties `kind: 'dessin'`, manches `dessin-manche`, feuilles `dessin-feuille`) ; cet onglet l'affiche et le relie à la bulle.
 // Collection `msgs` : messages et réactions d'un match → { g (match), who, t (texte), e (1 = un emoji seul) }.
 import { store, uid } from './sync.js';
 import { createDessin, DESSIN } from './dessin.js';
+import { createBataille, BATAILLE } from './bataille.js';
+import { createBlocus, BLOCUS } from './blocus.js';
 
 const MAX_ERR = 8;
 const KEYS = ['AZERTYUIOP', 'QSDFGHJKLM', 'WXCVBN'];
@@ -30,14 +34,16 @@ const SAY = {
   guess: ['Un indice ? 🙏', 'Trop dur 😩', "Je l'ai ! 😎", "C'est quoi ce mot 😂"],
   watch: ['Tu chauffes 🔥', 'Tu refroidis 🥶', 'Presque ! 🤏', 'Hahaha 😂', 'Allez ! 💪'],
   dessin: ["C'est quoi ça 😂", 'Joli ! 🎨', 'Un indice ? 🙏', 'Trop fort 😍', 'Picasso 👨‍🎨'],
+  bataille: ['Raté ! 😜', 'Aïe 😱', 'Coulé 💥', 'Tu triches 🤨', 'Pitié 🙏'],
+  blocus: ['Bien joué 👏', 'Tu me coinces 😤', 'Hop, bloqué 😈', 'Pas sympa 🙃', 'Ça chauffe 🔥'],
 };
 const GAMES = [
   { id: 'pendu', name: 'Pendu', d: 'Un mot à deviner, lettre par lettre', c1: '#7c5cff', c2: '#ff5c8a' },
   { ...DESSIN, e: '🎨' },
-  { id: 'p4', name: 'Puissance 4', d: 'Aligne quatre jetons', e: '🔴', c1: '#e8493f', c2: '#f5a524', soon: true },
-  { id: 'morpion', name: 'Morpion', d: 'Trois à la suite', e: '⭕', c1: '#2f80ff', c2: '#22c7e8', soon: true },
+  { ...BATAILLE, e: '🚢' },
+  { ...BLOCUS, e: '🧩' },
 ];
-const KIND_NAME = { pendu: 'au Pendu', dessin: 'à Devine mon dessin' };
+const KIND_NAME = { pendu: 'au Pendu', dessin: 'à Devine mon dessin', bataille: 'à la bataille navale', blocus: 'à Blocus' };
 
 // Le mot n'est pas écrit en clair dans le fichier partagé (un simple coup d'œil ne le dévoile pas).
 const enc = s => btoa(unescape(encodeURIComponent(s))).split('').reverse().join('');
@@ -84,14 +90,24 @@ export function createJeux(ui) {
   const { $, $$, esc, ic, av, me, other, nameOf, openSheet, toast, haptic, shake, confetti, reducedMotion } = ui;
   let built = false, open = null, chatOpen = false, lastSig = '';
   let known = null, knownMsgs = null;
-  const lastG = {}, lastSt = {}, lastDone = {};
+  const lastG = {}, lastSt = {}, lastDone = {}, lastLen = {};
   let shakeNext = false, dsOpen = null;
-  const dessin = createDessin({ ...ui, store, uid, open: id => { ui.goJeux(); openGame(id); }, back: () => goHome() });
+  const api = { ...ui, store, uid, open: id => { ui.goJeux(); openGame(id); }, back: () => goHome() };
+  const dessin = createDessin(api);
+  /** Jeux qui dessinent eux-mêmes leur écran : cet onglet gère l'invitation, la barre du haut et la bulle. */
+  const EXT = {
+    dessin: { mod: dessin, e: '🎨', short: 'Dessin', unit: 'manches',
+      rules: 'Chacun choisit le thème à son tour, vous dessinez en même temps (1 minute chacun), puis chacun devine le dessin de l\'autre.' },
+    bataille: { mod: createBataille(api), e: '🚢', short: 'Bataille', unit: 'parties',
+      rules: 'Chacun place sa flotte en secret, puis vous tirez chacun votre tour : touché, on rejoue. Le premier qui coule toute la flotte de l\'autre gagne la partie.' },
+    blocus: { mod: createBlocus(api), e: '🧩', short: 'Blocus', unit: 'parties',
+      rules: 'Chacun pose ses 21 pièces à son tour : elles doivent toucher les tiennes par un coin, jamais par un côté. Celui qui garde le moins de cases gagne la partie.' },
+  };
   const seen = JSON.parse(localStorage.getItem('duo:jx-seen') || '{}');
   const markSeen = id => { seen[id] = Date.now(); localStorage.setItem('duo:jx-seen', JSON.stringify(seen)); };
 
   const involved = r => r.by === me() || r.to === me() || r.dr === me() || r.gu === me();
-  const matches = () => store.list('games').filter(r => (r.kind === 'pendu' || r.kind === 'dessin') && involved(r)).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  const matches = () => store.list('games').filter(r => (r.kind === 'pendu' || EXT[r.kind]) && involved(r)).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
   const roundsOf = id => store.list('games').filter(r => r.kind === 'pendu-manche' && r.m === id).sort((x, y) => x.n - y.n);
   const msgsOf = id => store.list('msgs').filter(m => m.g === id).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
   const unread = id => msgsOf(id).filter(m => m.who !== me() && (m.createdAt || 0) > (seen[id] || 0)).length;
@@ -119,7 +135,7 @@ export function createJeux(ui) {
 
   /* ================================================================ accueil */
   /** Résumé commun aux jeux : { line, mine (à moi d'agir), done, score }. */
-  const info = m => (m.kind === 'dessin' ? dessin.summary(m) : sum(m));
+  const info = m => (EXT[m.kind] ? EXT[m.kind].mod.summary(m) : sum(m));
   function homeHTML() {
     const all = matches();
     const invites = all.filter(m => m.st === 'invite' && m.to === me());
@@ -127,41 +143,42 @@ export function createJeux(ui) {
     return `
       ${invites.map(m => {
         const r1 = m.kind === 'pendu' && roundsOf(m.id)[0], c = r1 && catOf(r1.cat);
-        return `<button type="button" class="jx-inv" data-open="${esc(m.id)}">${av(m.by, 'mid')}<span class="jx-inv-t"><b>${esc(nameOf(m.by))} t'invite ${KIND_NAME[m.kind]}</b><small>${m.rounds || 2} manches${c ? ` · 1er mot : ${c.e} ${c.l}` : ''}</small></span><span class="jx-go">Rejoindre</span></button>`;
+        return `<button type="button" class="jx-inv" data-open="${esc(m.id)}">${av(m.by, 'mid')}<span class="jx-inv-t"><b>${esc(nameOf(m.by))} t'invite ${KIND_NAME[m.kind]}</b><small>${m.rounds || 2} ${EXT[m.kind]?.unit || 'manches'}${c ? ` · 1er mot : ${c.e} ${c.l}` : ''}</small></span><span class="jx-go">Rejoindre</span></button>`;
       }).join('')}
       ${live.map(m => {
-        const s = info(m), u = unread(m.id), ds = m.kind === 'dessin';
-        return `<button type="button" class="jx-live ${s.mine ? 'mine' : ''}" data-open="${esc(m.id)}"><span class="jx-live-art ${ds ? 'ds' : ''}">${ds ? '🎨' : MINI}</span><span class="jx-inv-t"><b>${ds ? 'Dessin' : 'Pendu'} · Toi ${s.score[me()]} – ${s.score[other(me())]} ${esc(nameOf(other(me())))}</b><small>${esc(s.line)}</small></span>${u ? `<span class="jx-u">${u}</span>` : ''}${ic('chev')}</button>`;
+        const s = info(m), u = unread(m.id), x = EXT[m.kind];
+        return `<button type="button" class="jx-live ${s.mine ? 'mine' : ''}" data-open="${esc(m.id)}"><span class="jx-live-art ${x ? 'ds' : ''}">${x ? x.e : MINI}</span><span class="jx-inv-t"><b>${x ? x.short : 'Pendu'} · Toi ${s.score[me()]} – ${s.score[other(me())]} ${esc(nameOf(other(me())))}</b><small>${esc(s.line)}</small></span>${u ? `<span class="jx-u">${u}</span>` : ''}${ic('chev')}</button>`;
       }).join('')}
       <div class="jx-h">Choisis un jeu</div>
-      <div class="jx-grid">${GAMES.map(G => `<button type="button" class="jx-game ${G.soon ? 'soon' : ''}" data-game="${G.id}" style="--k1:${G.c1};--k2:${G.c2}">
-        <span class="jx-art">${G.e ? `<i>${G.e}</i>` : MINI}</span><b>${G.name}</b><small>${G.d}</small>${G.soon ? '<em>Bientôt</em>' : ''}</button>`).join('')}</div>`;
+      <div class="jx-grid">${GAMES.map(G => `<button type="button" class="jx-game" data-game="${G.id}" style="--k1:${G.c1};--k2:${G.c2}">
+        <span class="jx-art">${G.e ? `<i>${G.e}</i>` : MINI}</span><b>${G.name}</b><small>${G.d}</small></button>`).join('')}</div>`;
   }
 
-  /* ================================================================ Devine mon dessin (dessiné par dessin.js) */
+  /* ================================================================ jeux dessinés par leur module (dessin.js, …) */
   function dsBar(m) {
-    const s = dessin.summary(m);
+    const s = EXT[m.kind].mod.summary(m);
     const st = m.st === 'invite' ? 'Invitation' : m.st === 'no' ? 'Refusé' : s.done ? 'Terminé' : 'En cours'; // la manche est affichée par le jeu
     return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge">${m.st === 'play' && !s.done ? '<i></i>' : ''}${st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>`;
   }
   function paintDessin(m) {
-    if (dsOpen !== m.id) {
-      if (dsOpen) dessin.cleanup();
-      dsOpen = m.id;
+    const x = EXT[m.kind];
+    if (dsOpen?.id !== m.id) {
+      if (dsOpen) dsOpen.mod.cleanup();
+      dsOpen = { id: m.id, mod: x.mod };
       $('#jxMain').innerHTML = '<div id="jxHead"></div><div id="jxBody"></div>';
     }
     $('#jxHead').innerHTML = dsBar(m);
     const body = $('#jxBody');
     if (m.st === 'invite' && m.to === me()) {
       body.dataset.own = '1';
-      body.innerHTML = `<div class="jx-cta ds-inv"><span class="jx-inv-art">🎨</span><p><b>${esc(nameOf(m.by))}</b> te défie à <b>Devine mon dessin</b> en ${m.rounds || 2} manches. Chacun choisit le thème à son tour, vous dessinez en même temps (1 minute chacun), puis chacun devine le dessin de l'autre.</p>
-        <button type="button" class="btn primary block" data-join>🎨 Rejoindre le match</button><button type="button" class="btn ghost block" data-decline>Pas maintenant</button></div>`;
+      body.innerHTML = `<div class="jx-cta ds-inv"><span class="jx-inv-art">${x.e}</span><p><b>${esc(nameOf(m.by))}</b> te défie ${KIND_NAME[m.kind]} en ${m.rounds || 2} ${x.unit}. ${x.rules}</p>
+        <button type="button" class="btn primary block" data-join>${x.e} Rejoindre le match</button><button type="button" class="btn ghost block" data-decline>Pas maintenant</button></div>`;
     } else if (m.st === 'no') {
       body.dataset.own = '1';
       body.innerHTML = `<div class="jx-end lose"><b>${esc(nameOf(m.to))} ne peut pas jouer maintenant</b><small>Réessaie un peu plus tard.</small><button type="button" class="btn ghost block" data-back>Retour aux jeux</button></div>`;
     } else {
       if (body.dataset.own) { delete body.dataset.own; body.innerHTML = ''; }
-      dessin.render(body, m);
+      x.mod.render(body, m);
     }
   }
   function goHome() { open = null; chatOpen = false; lastSig = ''; paint(); }
@@ -244,7 +261,7 @@ export function createJeux(ui) {
       : `<p class="jx-empty">Chambrez-vous ici pendant le match 😏</p>`;
     $('#jxThread').scrollTop = 1e6;
     const r = m.kind === 'pendu' && sum(m).cur;
-    $('#jxSays').innerHTML = SAY[m.kind === 'dessin' ? 'dessin' : r && r.to === me() ? 'guess' : 'watch'].map(t => `<button type="button" data-say="${esc(t)}">${esc(t)}</button>`).join('');
+    $('#jxSays').innerHTML = SAY[EXT[m.kind] ? m.kind : r && r.to === me() ? 'guess' : 'watch'].map(t => `<button type="button" data-say="${esc(t)}">${esc(t)}</button>`).join('');
     paintBadge();
   }
   function send(t, e = 0) {
@@ -272,7 +289,7 @@ export function createJeux(ui) {
   }
   /** Un message apparaît dans une bulle sous la personne qui l'envoie. */
   function bubble(who, t) {
-    const pl = $(`.jx-pl[data-pl="${who}"]`) || $(`#jxBody .ds-sc.p-${who}`);
+    const pl = $(`.jx-pl[data-pl="${who}"]`) || $(`#jxBody .ds-sc.p-${who}, #jxBody .bn-sc.p-${who}`);
     if (!pl) return;
     pl.classList.add('jx-anchor');
     pl.querySelector('.jx-say')?.remove();
@@ -373,11 +390,11 @@ export function createJeux(ui) {
     v.addEventListener('click', e => {
       const t = e.target;
       const body = t.closest('#jxBody');
-      if (body && !body.dataset.own) return; // écran de dessin : dessin.js s'en occupe
+      if (body && !body.dataset.own) return; // écran du jeu : son module s'en occupe
       const k = t.closest('[data-key]'); if (k) return guess(k.dataset.key);
       const o = t.closest('[data-open]'); if (o) { haptic(5); return openGame(o.dataset.open); }
       const gm = t.closest('[data-game]');
-      if (gm) { haptic(6); return gm.dataset.game === 'pendu' ? wordSheet() : gm.dataset.game === 'dessin' ? dessin.newGame() : toast('Bientôt dans Duo 😉'); }
+      if (gm) { haptic(6); return gm.dataset.game === 'pendu' ? wordSheet() : EXT[gm.dataset.game]?.mod.newGame(); }
       if (t.closest('[data-back]')) { haptic(5); return goHome(); }
       if (t.closest('[data-join]')) { haptic([8, 40, 8]); return store.upsert('games', { id: open, st: 'play' }, { notify: true }); }
       if (t.closest('[data-decline]')) { store.upsert('games', { id: open, st: 'no' }, { notify: true }); open = null; lastSig = ''; return paint(); }
@@ -400,8 +417,8 @@ export function createJeux(ui) {
   function paint() {
     const m = open && store.get('games', open);
     if (open && (!m || m.deleted)) open = null;
-    if (open && m.kind === 'dessin') { paintDessin(m); return paintChat(); }
-    if (dsOpen) { dessin.cleanup(); dsOpen = null; }
+    if (open && EXT[m.kind]) { paintDessin(m); return paintChat(); }
+    if (dsOpen) { dsOpen.mod.cleanup(); dsOpen = null; }
     if (open) {
       const s = sum(m);
       $('#jxMain').innerHTML = headHTML(m, s) + bodyHTML(m, s);
@@ -416,22 +433,24 @@ export function createJeux(ui) {
     const recs = store.list('games'), msgs = store.list('msgs'); // les données ne concernent que vous deux
     if (!known) {
       known = new Set(recs.map(r => r.id)); knownMsgs = new Set(msgs.map(x => x.id));
-      for (const r of recs) lastSt[r.id] = r.st;
+      for (const r of recs) { lastSt[r.id] = r.st; lastLen[r.id] = (r.s || r.c || '').length; }
       for (const m of matches()) if (m.kind === 'pendu') lastDone[m.id] = sum(m).done;
       return;
     }
     for (const r of recs) {
       const was = lastSt[r.id]; lastSt[r.id] = r.st;
+      const wasLen = lastLen[r.id] || 0; lastLen[r.id] = (r.s || r.c || '').length;
       const isNew = !known.has(r.id); known.add(r.id);
-      const mid = r.kind === 'pendu' || r.kind === 'dessin' ? r.id : r.m || r.g, viewing = onTab() && open === mid, go = () => { ui.goJeux(); openGame(mid); };
+      const mid = r.kind === 'pendu' || EXT[r.kind] ? r.id : r.m || r.g, viewing = onTab() && open === mid, go = () => { ui.goJeux(); openGame(mid); };
       // manche que je viens de gagner (en devinant, ou parce que l'autre n'a pas trouvé mon mot)
       if (r.kind === 'pendu-manche' && was === 'play' && ended(r) && viewing && (r.st === 'won' ? r.to : r.by) === me()) confetti();
       if (r.eb === me()) continue;
-      if (r.kind === 'dessin') {
-        if (isNew && r.st === 'invite') { haptic([10, 50, 10]); if (!viewing) toast(`🎨 ${nameOf(r.by)} te défie à Devine mon dessin`, { action: 'Rejoindre', onAction: go, ms: 9000 }); }
-        else if (was === 'invite' && r.st === 'play' && !viewing) toast(`🎨 ${nameOf(r.to)} a rejoint le match`, { action: 'Voir', onAction: go, ms: 7000 });
+      if (EXT[r.kind]) {
+        const e = EXT[r.kind].e;
+        if (isNew && r.st === 'invite') { haptic([10, 50, 10]); if (!viewing) toast(`${e} ${nameOf(r.by)} te défie ${KIND_NAME[r.kind]}`, { action: 'Rejoindre', onAction: go, ms: 9000 }); }
+        else if (was === 'invite' && r.st === 'play' && !viewing) toast(`${e} ${nameOf(r.to)} a rejoint le match`, { action: 'Voir', onAction: go, ms: 7000 });
         else if (was === 'invite' && r.st === 'no' && !viewing) toast(`${nameOf(r.to)} ne peut pas jouer maintenant`);
-        else if (was === 'play' && r.st === 'done' && !viewing) toast(`🏁 Match de dessin terminé`, { action: 'Voir', onAction: go });
+        else if (was === 'play' && r.st === 'done' && !viewing) toast(`🏁 Match terminé : ${EXT[r.kind].short}`, { action: 'Voir', onAction: go });
       } else if (r.kind === 'dessin-manche') {
         if (isNew && r.ch && r.ch !== me()) { haptic([10, 50, 10]); if (!viewing) toast(`🎨 ${nameOf(r.ch)} a choisi le thème : à toi de dessiner !`, { action: 'Dessiner', onAction: go, ms: 9000 }); }
       } else if (r.kind === 'dessin-feuille') {
@@ -440,7 +459,18 @@ export function createJeux(ui) {
         if (isNew && r.st === 'invite') { haptic([10, 50, 10]); if (!viewing) toast(`🎮 ${nameOf(r.by)} te défie au Pendu`, { action: 'Rejoindre', onAction: go, ms: 9000 }); }
         else if (was === 'invite' && r.st === 'play' && !viewing) toast(`🎮 ${nameOf(r.to)} a rejoint le match`, { action: 'Regarder', onAction: go, ms: 7000 });
         else if (was === 'invite' && r.st === 'no' && !viewing) toast(`${nameOf(r.to)} ne peut pas jouer maintenant`);
-      } else if (isNew && r.n > 1 && r.to === me()) { haptic([10, 50, 10]); if (!viewing) toast(`✏️ ${nameOf(r.by)} a choisi un mot : à toi de deviner !`, { action: 'Jouer', onAction: go, ms: 9000 }); }
+      } else if (r.kind === 'bataille-flotte') {
+        const mine = store.get('games', `${r.g}|${r.n}|${me()}`);
+        if (isNew && r.ready && r.w !== me() && !viewing) toast(mine?.ready ? `⚓ ${nameOf(r.w)} a placé sa flotte : la bataille commence !` : `⚓ ${nameOf(r.w)} a placé sa flotte`, { action: 'Jouer', onAction: go, ms: 9000 });
+      } else if (r.kind === 'bataille-tirs') {
+        if ((r.s || '').length > wasLen && r.w !== me() && !viewing) {
+          if (r.sank) toast(`💥 ${nameOf(r.w)} a coulé toute ta flotte`, { action: 'Voir', onAction: go, ms: 9000 });
+          else if (r.miss) { haptic([10, 50, 10]); toast(`🎯 ${nameOf(r.w)} a raté : à toi de tirer !`, { action: 'Tirer', onAction: go, ms: 9000 }); }
+        }
+      } else if (r.kind === 'blocus-coups') {
+        if ((r.c || '').length > wasLen && r.nx === me() && !viewing) { haptic([10, 50, 10]); toast(r.fin ? `🧩 Partie ${r.n} terminée : à toi de commencer la suivante !` : `🧩 ${nameOf(r.w)} a joué : à toi !`, { action: 'Jouer', onAction: go, ms: 9000 }); }
+      } else if (r.kind !== 'pendu-manche') continue;
+      else if (isNew && r.n > 1 && r.to === me()) { haptic([10, 50, 10]); if (!viewing) toast(`✏️ ${nameOf(r.by)} a choisi un mot : à toi de deviner !`, { action: 'Jouer', onAction: go, ms: 9000 }); }
       else if (was === 'play' && ended(r) && !viewing) toast(r.st === 'won' ? `😤 ${nameOf(r.to)} a trouvé ton mot` : `😈 ${nameOf(r.to)} n'a pas trouvé ton mot`, { action: 'Voir', onAction: go });
     }
     for (const m of matches()) {
