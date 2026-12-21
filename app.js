@@ -1,5 +1,6 @@
 import { store, uid, encodeCfg, decodeCfg, testRepo, normalizeRepo } from './sync.js';
 import { createNous } from './nous.js';
+import { createJeux } from './jeux.js';
 
 /* ================================================================ outils */
 const $ = (s, r = document) => r.querySelector(s);
@@ -24,6 +25,7 @@ const timeAgo = t => {
 };
 
 const P = {
+  game: '<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7.5 10.5v4M5.5 12.5h4"/><circle cx="15.5" cy="11.3" r=".9"/><circle cx="17.8" cy="13.8" r=".9"/>',
   heart: '<path d="M12 20.3S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.9a4.6 4.6 0 0 1 8.5 2.4c0 6.1-8.5 11-8.5 11z"/>',
   list: '<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 6l1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5M3.5 18l1.3 1.3 2.5-2.5"/>',
   more: '<circle cx="5.5" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18.5" cy="12" r=".9"/>',
@@ -407,7 +409,7 @@ function renderHeader() {
   $('#listBack').hidden = !L;
   $('#addList').hidden = tab !== 'courses' || !!L;
   $('#eyebrow').textContent = `${hello} ${nameOf(me())} 👋`;
-  $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : tab === 'nous' ? `${nameOf('a')} & ${nameOf('b')}` : L ? L.name : 'Nos listes';
+  $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : tab === 'jeux' ? 'Jeux' : tab === 'nous' ? `${nameOf('a')} & ${nameOf('b')}` : L ? L.name : 'Nos listes';
   const s = syncState();
   const btn = $('#syncBtn');
   btn.dataset.status = s;
@@ -1104,7 +1106,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v1.5 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.6 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>
@@ -1605,7 +1607,11 @@ const nous = createNous({
   $, $$, esc, ic, av, me, other, nameOf, cap, openSheet, seg, bindSegs, toast, haptic, shake, confetti, todayISO, deviceId, reducedMotion,
   goNous: () => { if (tab !== 'nous') setTab('nous'); },
 });
-function renderAll() { renderHeader(); renderCourses(); renderDepenses(); nous.render(); }
+const jeux = createJeux({
+  $, $$, esc, ic, av, me, other, nameOf, openSheet, toast, haptic, shake, confetti, reducedMotion,
+  tab: () => tab, goJeux: () => { if (tab !== 'jeux') setTab('jeux'); },
+});
+function renderAll() { renderHeader(); renderCourses(); renderDepenses(); nous.render(); jeux.render(); }
 function scheduleRender(reason) {
   if (reason === 'data') pendingData = true;
   if (raf) return;
@@ -1613,7 +1619,7 @@ function scheduleRender(reason) {
     raf = 0;
     if ($('#app').hidden) { pendingData = false; return; }
     renderHeader();
-    if (pendingData) { pendingData = false; renderCourses(); renderDepenses(); nous.render(); }
+    if (pendingData) { pendingData = false; renderCourses(); renderDepenses(); nous.render(); jeux.render(); }
   });
 }
 
@@ -1809,6 +1815,7 @@ function init() {
     if (t === 'depenses') return { tab: 'depenses' };
     if (t === 'courses' || t === 'ajouter') return { tab: 'courses', list: 'courses', add: t === 'ajouter' };
     if (t === 'nous') return { tab: 'nous' };
+    if (t === 'jeux') return { tab: 'jeux' };
     if (t === 'maj') return { tab: 'courses', maj: true };
     if (t === 'reglages') return { tab: 'courses', settings: true };
     if (t.startsWith('liste-')) return { tab: 'courses', list: decodeURIComponent(t.slice(6)) };

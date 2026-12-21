@@ -16,6 +16,7 @@
   <meta name="apple-mobile-web-app-title" content="Duo">
   <meta name="format-detection" content="telephone=no">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="dessin.css">
   <script>
     (function () { try { document.documentElement.dataset.theme = localStorage.getItem('duo:theme') || 'auto'; } catch (e) {} })();
   </script>
@@ -42,6 +43,8 @@
 
     <main>
       <section class="view" id="view-nous" data-view="nous"></section>
+
+      <section class="view" id="view-jeux" data-view="jeux" hidden></section>
 
       <section class="view" id="view-courses" data-view="courses" hidden>
         <div class="bubbles" id="listHome"></div>
@@ -71,9 +74,10 @@
 
     <nav class="tabbar" data-active="nous">
       <span class="tab-glider"></span>
-      <button class="tab" data-tab="courses"><i data-ic="list"></i><span>Listes</span><b class="badge" id="badgeCourses"></b></button>
       <button class="tab active" data-tab="nous"><i data-ic="heart"></i><span>Nous</span><b class="tab-dot" id="badgeNous" hidden></b></button>
+      <button class="tab" data-tab="courses"><i data-ic="list"></i><span>Listes</span><b class="badge" id="badgeCourses"></b></button>
       <button class="tab" data-tab="depenses"><i data-ic="wallet"></i><span>Dépenses</span></button>
+      <button class="tab" data-tab="jeux"><i data-ic="game"></i><span>Jeux</span><b class="tab-dot" id="badgeJeux" hidden></b></button>
     </nav>
   </div>
 

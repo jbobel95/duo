@@ -14,15 +14,15 @@ const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
 const API = 'https://api.github.com';
 // items = articles de la liste « Courses » ; tasks = éléments de toutes les autres listes (champ `list`) ;
 // lists = listes créées ou personnalisées ; subs = abonnements aux notifications (un par téléphone)
-// pokes, answers, dates : onglet « Nous » (voir nous.js)
-const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks', 'pokes', 'answers', 'dates'];
-const SILENT = ['subs', 'lists', 'pokes', 'dates']; // ne déclenchent pas de notification chez l'autre
+// pokes, answers, dates : onglet « Nous » (voir nous.js) ; games, msgs : onglet « Jeux » (voir jeux.js)
+const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks', 'pokes', 'answers', 'dates', 'games', 'msgs'];
+const SILENT = ['subs', 'lists', 'pokes', 'dates', 'games']; // les parties ne préviennent qu'aux moments choisis (invitation, fin…) // ne déclenchent pas de notification chez l'autre
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 export function emptyData() {
-  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {}, lists: {}, tasks: {}, pokes: {}, answers: {}, dates: {} };
+  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {}, lists: {}, tasks: {}, pokes: {}, answers: {}, dates: {}, games: {}, msgs: {} };
 }
 
 function readJSON(key) {
@@ -44,6 +44,8 @@ export function merge(local, remote) {
     meta: (remote.meta?.updatedAt || 0) > (local.meta?.updatedAt || 0) ? remote.meta : local.meta,
   };
   for (const c of COLS) out[c] = mergeMaps(local[c], remote[c]);
+  // Collections ajoutées par une version plus récente de Duo : on les garde telles quelles au lieu de les perdre.
+  for (const k of Object.keys(remote)) if (!(k in out) && remote[k] && typeof remote[k] === 'object') out[k] = mergeMaps(local[k], remote[k]);
   return out;
 }
 

@@ -17,6 +17,8 @@ Web app installable (PWA) pour iPhone et Samsung :
 | `styles.css` | design |
 | `app.js` | interface (courses, dépenses, réglages, accueil) |
 | `sync.js` | stockage local + synchro GitHub (fusion enregistrement par enregistrement) |
+| `jeux.js` | onglet « Jeux » : invitations, Pendu, bulle de discussion |
+| `dessin.js`, `dessin.css` | jeu « Devine mon dessin » (affiché dans l'onglet Jeux) |
 | `sw.js` | service worker (ouverture instantanée, hors ligne) |
 | `manifest.webmanifest`, `icons/` | installation sur l'écran d'accueil |
 
@@ -65,6 +67,13 @@ L'app s'ouvre toujours sur cet onglet (`nous.js`) : jours ensemble et comptes à
 
 - Questions : `questions.js`, une par jour. Pour en ajouter, toujours **à la fin** de la liste.
 - Nouvel envoi : l'ajouter dans `POKES` de `nous.js` **et** dans `POKES` de `notify.mjs` (dépôt `duo-data`), sinon il n'y a pas de notification.
+
+## Onglet « Jeux »
+
+On choisit un jeu, l'autre reçoit une invitation et rejoint le match. Chaque match se joue en 2, 4 ou 6 manches et les rôles s'inversent à chaque manche ; pas de tableau des scores, seulement le score du match. Une bulle 💬 permet de discuter et de s'envoyer des réactions pendant le match (collection `msgs`).
+
+- Pendu (`jeux.js`) et Devine mon dessin (`dessin.js`) : la structure des données est décrite en tête de chaque fichier. Chaque enregistrement n'est écrit que par une personne à la fois (la fusion garde le plus récent).
+- Les notifications des jeux sont dans `notify.mjs` (dépôt `duo-data`). Les lettres et les essais ne préviennent pas l'autre, seulement les moments clés (invitation, à toi de jouer, fin de match, messages).
 
 ## Notifications
 

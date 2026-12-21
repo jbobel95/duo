@@ -1,0 +1,280 @@
+/* =====================================================================
+   « Devine mon dessin » (dessin.js) — classes préfixées .ds-
+   ===================================================================== */
+.ds {
+  --ds1: #5f9e1c; --ds2: #d9b310;
+  --ds-grad: linear-gradient(135deg, #4f8f12 0%, #8fb21a 52%, #e0b60f 100%);
+  --pa: linear-gradient(135deg, #7c5cff, #a78bfa); --pb: linear-gradient(135deg, #ff5c8a, #ffaa6e);
+  display: grid; gap: 14px;
+}
+.ds.in > * { animation: ds-rise .5s var(--ease) both; }
+.ds.in > :nth-child(2) { animation-delay: .04s; }
+.ds.in > :nth-child(3) { animation-delay: .08s; }
+.ds.in > :nth-child(4) { animation-delay: .12s; }
+.ds.in > :nth-child(5) { animation-delay: .16s; }
+.ds.in > :nth-child(n+6) { animation-delay: .2s; }
+@keyframes ds-rise { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+@keyframes ds-pop { from { opacity: 0; transform: scale(.5) rotate(-10deg); } }
+@keyframes ds-bob { 50% { transform: translateY(-6px) rotate(-4deg); } }
+@keyframes ds-ping { 0% { box-shadow: 0 0 0 0 rgba(217, 179, 16, .55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(217, 179, 16, 0); } }
+@keyframes ds-flip { from { transform: perspective(300px) rotateX(90deg) scale(.8); opacity: 0; } }
+@keyframes ds-dot { 40% { transform: translateY(-5px); opacity: .45; } }
+@keyframes ds-shine { from { background-position: 140% 0; } to { background-position: -140% 0; } }
+
+/* ---------------------------------------------------------------- score et manches */
+.ds-top {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 10px 16px;
+  border-radius: 22px; background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.ds-sc { display: grid; min-width: 0; }
+.ds-sc.r { text-align: right; }
+.ds-sc small { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-sc b {
+  font-size: 27px; font-weight: 850; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+  background: var(--pa); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.ds-sc.p-b b { background-image: var(--pb); }
+.ds-round { display: grid; justify-items: center; gap: 6px; }
+.ds-round small { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ds-dots { display: flex; gap: 5px; }
+.ds-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-2); transition: background .3s; }
+.ds-dots i.done { background: var(--ds-grad); }
+.ds-dots i.cur { background: var(--ds2); animation: ds-ping 1.6s infinite; }
+
+/* ---------------------------------------------------------------- invitation en attente */
+.ds-inv {
+  display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 20px;
+  background: color-mix(in srgb, var(--ds2) 14%, var(--item)); border: 1px solid color-mix(in srgb, var(--ds2) 35%, transparent);
+}
+.ds-inv-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ds-inv-t b { font-size: 15px; font-weight: 800; }
+.ds-inv-t small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ds-x { flex: none; padding: 8px 12px; border-radius: 12px; font-size: 13.5px; font-weight: 800; color: var(--bad); background: var(--card-2); }
+.ds-wdots { display: inline-flex; gap: 4px; flex: none; }
+.ds-wdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ds2); animation: ds-dot 1.2s ease-in-out infinite; }
+.ds-wdots i:nth-child(2) { animation-delay: .15s; }
+.ds-wdots i:nth-child(3) { animation-delay: .3s; }
+
+/* ---------------------------------------------------------------- choix du thème */
+.ds-hero { text-align: center; padding: 4px 8px 0; }
+.ds-hero-e { display: inline-block; font-size: 44px; line-height: 1; animation: ds-bob 2.4s ease-in-out infinite; }
+.ds-hero h2 { margin: 8px 0 4px; font-size: 25px; font-weight: 850; letter-spacing: -.03em; }
+.ds-hero p { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); text-wrap: balance; }
+.ds-themes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ds-th {
+  position: relative; overflow: hidden; min-height: 96px; padding: 14px; border-radius: 22px; text-align: left; color: #fff;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 1px;
+  background: linear-gradient(140deg, var(--t1), var(--t2)); box-shadow: 0 14px 28px -18px var(--t2);
+  transition: transform .25s var(--spring); animation: ds-rise .5s var(--ease) both; animation-delay: calc(var(--i) * 35ms);
+}
+.ds-th::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 88% 0%, rgba(255, 255, 255, .38), transparent 58%); }
+.ds-th:active { transform: scale(.94); }
+.ds-th i { position: absolute; top: 10px; right: 12px; font-style: normal; font-size: 32px; line-height: 1; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .22)); transition: transform .3s var(--spring); }
+.ds-th:active i { transform: scale(1.25) rotate(-10deg); }
+.ds-th b { position: relative; font-size: 16.5px; font-weight: 800; letter-spacing: -.02em; }
+.ds-th small { position: relative; font-size: 12px; font-weight: 700; opacity: .85; }
+
+/* ---------------------------------------------------------------- mot secret */
+.ds-word {
+  display: flex; align-items: stretch; gap: 8px; padding: 6px; border-radius: 22px; color: #fff;
+  background: var(--ds-grad); box-shadow: 0 16px 30px -18px var(--ds1);
+}
+.ds-word-t { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 6px 10px; text-align: left; }
+.ds-word-t small { font-size: 12.5px; font-weight: 700; opacity: .9; }
+.ds-word-t b { font-size: 24px; font-weight: 900; letter-spacing: .08em; line-height: 1.15; overflow-wrap: anywhere; transition: filter .3s, opacity .3s; }
+.ds-word.hide .ds-word-t b { filter: blur(9px); opacity: .7; }
+.ds-reroll {
+  flex: none; width: 70px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: 17px;
+  background: rgba(255, 255, 255, .2); transition: transform .25s var(--spring), opacity .2s;
+}
+.ds-reroll i { font-style: normal; font-size: 22px; line-height: 1; }
+.ds-reroll small { font-size: 11.5px; font-weight: 800; }
+.ds-reroll:active:not([disabled]) { transform: rotate(-14deg) scale(.9); }
+.ds-reroll[disabled] { opacity: .5; }
+
+/* ---------------------------------------------------------------- feuille à dessin */
+.ds-paper {
+  position: relative; overflow: hidden; border-radius: 24px; background: #fffdf7;
+  box-shadow: var(--shadow), 0 0 0 1px var(--line-2); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.ds-paper canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; }
+.ds-paper.pad, .ds-paper.pad canvas { touch-action: none; }
+.ds-paper.pad canvas { cursor: crosshair; }
+.ds-pen { position: absolute; left: 0; top: 0; font-style: normal; font-size: 28px; line-height: 1; pointer-events: none; will-change: transform; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .25)); }
+.ds-replay {
+  position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 8px 13px 8px 9px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 800; color: #fff; background: rgba(23, 21, 43, .72);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); animation: ds-pop .4s var(--spring) both;
+}
+.ds-replay .ic { width: 17px; height: 17px; fill: currentColor; stroke: none; }
+
+/* ---------------------------------------------------------------- outils */
+.ds-tools { display: grid; gap: 10px; padding: 12px; border-radius: 22px; background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.ds-colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.ds-sw {
+  aspect-ratio: 1; width: min(100%, 36px); justify-self: center; border-radius: 50%; background: var(--c);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .1); transition: transform .25s var(--spring), box-shadow .2s;
+}
+.ds-sw.on { transform: scale(1.1); box-shadow: 0 0 0 3px var(--item), 0 0 0 5px var(--text); }
+.ds-sw:active { transform: scale(.85); }
+.ds-row2 { display: flex; align-items: center; gap: 6px; }
+.ds-sizes { flex: 1; display: flex; gap: 4px; padding: 4px; border-radius: 15px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.ds-sizes button { flex: 1; height: 38px; display: grid; place-items: center; border-radius: 11px; transition: background .2s, transform .2s var(--spring); }
+.ds-sizes button i { width: var(--d); height: var(--d); border-radius: 50%; background: var(--cur, var(--text)); transition: background .2s; }
+.ds-sizes button.on { background: var(--seg-on); box-shadow: 0 2px 8px -3px rgba(0, 0, 0, .3); }
+.ds-sizes button:active { transform: scale(.9); }
+.ds-tool { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 15px; background: color-mix(in srgb, var(--text) 7%, transparent); transition: transform .2s var(--spring), background .2s, color .2s, opacity .2s; }
+.ds-tool .ic { width: 22px; height: 22px; }
+.ds-tool:active:not([disabled]) { transform: scale(.88); }
+.ds-tool.on { color: #fff; background: var(--ds-grad); }
+.ds-tool[disabled] { opacity: .35; }
+.ds-ink { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
+.ds-ink span { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.ds-ink i { flex: 1; height: 5px; border-radius: 9px; overflow: hidden; background: var(--line-2); }
+.ds-ink b { display: block; height: 100%; width: 0; border-radius: 9px; background: var(--ds-grad); transition: width .4s var(--ease); }
+.ds-ink.low b { background: var(--bad); }
+
+/* ---------------------------------------------------------------- gros bouton */
+.ds-go {
+  position: relative; overflow: hidden; width: 100%; height: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 19px; font-size: 17px; font-weight: 800; color: #fff; background: var(--ds-grad); box-shadow: 0 16px 30px -16px var(--ds1);
+  transition: transform .2s var(--spring), opacity .2s;
+}
+.ds-go .ic { width: 20px; height: 20px; }
+.ds-go:active { transform: scale(.96); }
+.ds-go[data-send]:not(.ready) { opacity: .55; }
+.ds-go.ready::after, .ds-go[data-ack]::after, .ds-go[data-again]::after {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .3) 50%, transparent 70%);
+  background-size: 250% 100%; animation: ds-shine 2.8s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------- attente */
+.ds-wait {
+  display: grid; justify-items: center; gap: 6px; padding: 22px 18px; border-radius: var(--r-xl); text-align: center;
+  background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.ds-wait > b { font-size: 21px; font-weight: 850; letter-spacing: -.02em; }
+.ds-wait > small { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 14.5px; font-weight: 600; color: var(--muted); }
+.ds-wait.row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; text-align: left; }
+.ds-big { font-size: 46px; line-height: 1; }
+.ds-think { flex: none; font-size: 32px; line-height: 1; animation: ds-bob 2s ease-in-out infinite; }
+.ds-easel { position: relative; width: 140px; height: 100px; margin-bottom: 8px; }
+.ds-easel svg { width: 140px; height: 100px; overflow: visible; }
+.ds-easel .pp { fill: #fffdf7; stroke: var(--line-2); stroke-width: 1.5; }
+.ds-easel .doodle { fill: none; stroke: #ef4444; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: ds-doodle 3.4s var(--ease) infinite; }
+@keyframes ds-doodle { 0% { stroke-dashoffset: 1; opacity: 1; } 62% { stroke-dashoffset: 0; } 86% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.ds-pencil {
+  position: absolute; left: 0; top: 0; font-style: normal; font-size: 26px; line-height: 1;
+  offset-path: path("M70 78C34 56 32 26 54 25c8-.4 13 5 16 13 3-8 8-13.4 16-13 22 1 20 31-16 53z"); offset-rotate: 0deg; offset-anchor: 8% 92%;
+  animation: ds-pencil 3.4s var(--ease) infinite; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .25));
+}
+@keyframes ds-pencil { 0% { offset-distance: 0%; } 62%, 100% { offset-distance: 100%; } }
+.ds-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; font-size: 13.5px; font-weight: 800; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ds-chip.th { color: #fff; background: linear-gradient(135deg, var(--t1), var(--t2)); }
+.ds-recap { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.ds-recap > span:first-child { font-size: 24px; }
+.ds-recap-t { flex: 1; min-width: 0; display: grid; }
+.ds-recap-t b { font-size: 15px; font-weight: 850; letter-spacing: .05em; }
+.ds-recap-t small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.ds-recap em { flex: none; padding: 4px 9px; border-radius: 999px; font-style: normal; font-size: 13px; font-weight: 850; color: #fff; }
+.ds-secret { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.ds-secret small { font-size: 13px; font-weight: 700; color: var(--muted); }
+.ds-secret b { font-size: 20px; font-weight: 900; letter-spacing: .08em; }
+
+/* ---------------------------------------------------------------- deviner */
+.ds-ask { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ds-cases { --s: min(34px, calc((100vw - 84px) / var(--n) - 5px)); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; }
+.ds-cw { display: inline-flex; gap: 5px; }
+.ds-c {
+  width: var(--s); height: calc(var(--s) * 1.2); display: grid; place-items: center; border-radius: 9px;
+  font-size: calc(var(--s) * .6); font-weight: 900; color: var(--text); background: var(--card-2); border-bottom: 3px solid var(--line-2);
+}
+.ds-c.on { color: #fff; background: var(--ds-grad); border-color: transparent; box-shadow: 0 8px 16px -10px var(--ds1); }
+.ds-c.hint { color: var(--ds1); background: color-mix(in srgb, var(--ds2) 22%, transparent); border-color: var(--ds2); box-shadow: none; animation: ds-pop .5s var(--spring) both; }
+.ds-c.sym { width: auto; background: none; border: 0; }
+.ds-c.flip { animation: ds-flip .55s var(--spring) both; animation-delay: calc(var(--k) * 60ms + .15s); }
+.ds-note { margin: 0; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.ds-note b { color: var(--text); }
+.ds-feed { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.ds-miss, .ds-hit, .ds-slot-try, .ds-left { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; font-weight: 800; letter-spacing: .03em; }
+.ds-miss { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); text-decoration: line-through; text-decoration-thickness: 2px; }
+.ds-miss.new { animation: ds-pop .5s var(--spring) both; }
+.ds-hit { color: #fff; background: var(--good); animation: ds-pop .5s var(--spring) both; }
+.ds-slot-try { color: var(--faint); border: 1.5px dashed var(--line-2); }
+.ds-left { padding: 0 9px; font-size: 16px; background: var(--card-2); opacity: .55; }
+.ds-left.cur { opacity: 1; box-shadow: 0 0 0 2px var(--ds2); animation: ds-ping 1.8s infinite; }
+.ds-form { display: flex; gap: 8px; }
+.ds-in { flex: 1; min-width: 0; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ds-in::placeholder { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.ds-in:focus { border-color: var(--ds1); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ds1) 22%, transparent); }
+.ds-ok { flex: none; width: 56px; border-radius: 17px; display: grid; place-items: center; color: #fff; background: var(--ds-grad); box-shadow: 0 12px 24px -14px var(--ds1); transition: transform .2s var(--spring); }
+.ds-ok .ic { width: 24px; height: 24px; stroke-width: 2.6; }
+.ds-ok:active { transform: scale(.9); }
+.ds-giveup { justify-self: center; padding: 8px 12px; border-radius: 12px; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+
+/* ---------------------------------------------------------------- fin de manche */
+.ds-res { display: grid; gap: 12px; padding: 16px 14px 18px; border-radius: var(--r-xl); background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.ds-res-h { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.ds-res-h b { font-size: 23px; font-weight: 850; letter-spacing: -.025em; animation: ds-pop .5s var(--spring) both; }
+.ds-res.win .ds-res-h b { background: var(--ds-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ds-res-h small { font-size: 14px; font-weight: 600; color: var(--muted); }
+.ds-res.lose .ds-c.on { background: linear-gradient(135deg, #64748b, #94a3b8); box-shadow: none; }
+.ds-res .ds-paper { box-shadow: 0 0 0 1px var(--line-2); }
+.ds-pts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ds-pt { padding: 8px 14px; border-radius: 999px; font-size: 15px; font-weight: 850; color: #fff; box-shadow: 0 10px 20px -12px rgba(0, 0, 0, .5); animation: ds-pop .55s var(--spring) both; animation-delay: calc(.35s + var(--k, 0) * .12s); }
+.ds-pt.none { color: var(--muted); background: var(--card-2); box-shadow: none; }
+
+/* ---------------------------------------------------------------- fin de partie */
+.ds-final {
+  position: relative; overflow: hidden; isolation: isolate; display: grid; justify-items: center; gap: 4px; padding: 22px 18px 20px;
+  border-radius: 32px; text-align: center; color: #fff; background: var(--ds-grad); box-shadow: 0 28px 56px -28px var(--ds1);
+}
+.ds-final.lose { background: linear-gradient(135deg, #475569, #64748b 55%, #94a3b8); box-shadow: var(--shadow); }
+.ds-final.tie { background: linear-gradient(120deg, #5b3df5, #9b4dff 35%, #ff4d8d 70%, #ff9a5c); }
+.ds-final::before { content: ""; position: absolute; inset: -40%; z-index: -1; background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, .32), transparent 34%); animation: ds-spin 16s linear infinite; }
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+.ds-trophy { font-size: 58px; line-height: 1; animation: ds-pop .7s var(--spring) both, ds-bob 2.6s ease-in-out .7s infinite; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .25)); }
+.ds-final h2 { margin: 8px 0 0; font-size: 27px; font-weight: 850; letter-spacing: -.03em; }
+.ds-final p { margin: 0; font-size: 15px; font-weight: 650; opacity: .92; }
+.ds-podium { display: flex; align-items: flex-end; justify-content: center; gap: 18px; margin-top: 14px; }
+.ds-pod { position: relative; display: grid; justify-items: center; gap: 2px; }
+.ds-pod .avatar.big { border-radius: 50%; background: rgba(255, 255, 255, .24); box-shadow: 0 0 0 3px rgba(255, 255, 255, .5); }
+.ds-pod.top .avatar.big { width: 70px; height: 70px; box-shadow: 0 0 0 3px #fff, 0 14px 26px -10px rgba(0, 0, 0, .45); }
+.ds-pod > i { position: absolute; top: -20px; font-style: normal; font-size: 26px; transform: rotate(-12deg); animation: ds-bob 2.2s ease-in-out infinite; }
+.ds-pod b { margin-top: 6px; font-size: 30px; font-weight: 850; line-height: 1; font-variant-numeric: tabular-nums; }
+.ds-pod small { font-size: 13px; font-weight: 700; opacity: .9; }
+.ds-vs { align-self: center; font-size: 13px; font-weight: 900; letter-spacing: .08em; opacity: .7; }
+.ds-h { margin: 6px 4px -4px; font-size: 12.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.ds-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ds-gallery figure { margin: 0; display: grid; gap: 6px; padding: 8px 8px 10px; border-radius: 22px; background: var(--item); border: 1px solid var(--line); animation: ds-rise .5s var(--ease) both; animation-delay: calc(.1s + var(--i) * 60ms); }
+.ds-gallery .ds-paper { border-radius: 16px; box-shadow: 0 0 0 1px var(--line-2); }
+.ds-gallery figcaption { display: grid; padding: 0 4px; }
+.ds-gallery figcaption b { font-size: 13.5px; font-weight: 850; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-gallery figcaption small { font-size: 12px; font-weight: 650; color: var(--muted); }
+.ds-gallery .ok { color: var(--good); }
+.ds-gallery .ko { color: var(--bad); }
+
+/* ---------------------------------------------------------------- feuille d'invitation */
+.ds-lead { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 15px; line-height: 1.35; color: var(--muted); }
+.ds-lead b { color: var(--text); }
+.ds-lead .avatar { flex: none; }
+.ds-nb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ds-nb button {
+  display: grid; justify-items: center; gap: 2px; padding: 14px 4px 12px; border-radius: 20px;
+  background: var(--card); border: 2px solid var(--line-2); transition: transform .3s var(--spring), border-color .2s, background .2s;
+}
+.ds-nb b { font-size: 30px; font-weight: 850; line-height: 1; letter-spacing: -.03em; }
+.ds-nb small { font-size: 12px; font-weight: 700; line-height: 1.25; text-align: center; color: var(--muted); }
+.ds-nb button:active { transform: scale(.92); }
+.ds-nb button.on { transform: translateY(-3px); border-color: #8fb21a; background: color-mix(in srgb, #8fb21a 16%, transparent); }
+.ds-nb button.on b { background: linear-gradient(135deg, #4f8f12, #e0b60f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ds-rules { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 9px; }
+.ds-rules li { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.ds-rules li b { color: var(--text); }
+.ds-rules i { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 11px; font-style: normal; font-size: 17px; background: var(--card-2); }
+.btn.primary.ds-invite { background: linear-gradient(135deg, #4f8f12 0%, #8fb21a 52%, #e0b60f 100%); box-shadow: 0 16px 32px -16px #5f9e1c; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-pencil { display: none; }
+  .ds-easel .doodle { stroke-dashoffset: 0; }
+}
