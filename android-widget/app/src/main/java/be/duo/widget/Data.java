@@ -20,7 +20,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 
-/** Lecture de data.json (jamais d'écriture) et résumé affiché par le widget. */
+/** Lecture de data.json et résumé affiché par le widget (la seule écriture est dans Hearts). */
 final class Data {
     /** Une liste où il reste quelque chose : titre, contenu et lien vers la liste dans Duo. */
     static final class Liste {

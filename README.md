@@ -79,6 +79,8 @@ Si l'abonnement d'un téléphone expire, l'app le recrée toute seule à la proc
 
 Jours ensemble, question du jour, listes en cours (avec leur contenu s'il y a la place) et montants à rembourser.
 
+Cœur 💜 : s'envoie sans ouvrir Duo. Sur Samsung, l'envoi est direct (les touches rapprochées sont regroupées). Sur iPhone, pas de bouton dans le widget : un raccourci Apple lance le script avec le paramètre `coeur` (« Run In App » désactivé). Chaque widget a son propre compteur dans `pokes`.
+
 Thèmes : Réglages → Widget, chacun le sien (`meta.widget` dans les données). Les couleurs sont à tenir identiques dans `app.js`, `widget-iphone.js` et `android-widget/`.
 
 - **iPhone** : `widget-iphone.js`, à coller une fois dans Scriptable ; il se met ensuite à jour tout seul depuis le site.

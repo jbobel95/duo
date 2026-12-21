@@ -3,12 +3,15 @@
 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
 <TextView android:id="@+id/together" style="@style/Big" android:layout_width="wrap_content" android:layout_marginEnd="10dp" android:textSize="14sp" android:text="💜 365 jours" />
 <TextView android:id="@+id/quiz" style="@style/Big" android:layout_width="0dp" android:layout_weight="1" android:textSize="14sp" android:text="❓ Question du jour" />
-<ImageView android:id="@+id/refresh" android:layout_width="34dp" android:layout_height="28dp" android:contentDescription="Actualiser" android:paddingStart="8dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:scaleType="fitEnd" android:src="@drawable/refresh" />
+<TextView android:id="@+id/heart" style="@style/Big" android:layout_width="wrap_content" android:layout_height="34dp" android:minWidth="44dp" android:layout_marginStart="8dp" android:paddingStart="10dp" android:paddingEnd="10dp" android:gravity="center" android:background="@drawable/heart" android:textColor="#6A3DF0" android:textSize="14sp" android:text="💜" />
 </LinearLayout>
 <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="4dp" android:orientation="horizontal">
 <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical">
 <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
-<TextView android:id="@+id/status" style="@style/Small" android:textSize="10sp" android:text="" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<ImageView android:id="@+id/refresh" android:layout_width="26dp" android:layout_height="26dp" android:contentDescription="Actualiser" android:paddingTop="6dp" android:paddingEnd="12dp" android:paddingBottom="6dp" android:scaleType="fitStart" android:src="@drawable/refresh" />
+<TextView android:id="@+id/status" style="@style/Small" android:layout_width="0dp" android:layout_weight="1" android:textSize="10sp" android:text="" />
+</LinearLayout>
 </LinearLayout>
 <LinearLayout android:id="@+id/right" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
 <LinearLayout android:id="@+id/box_due" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/box" android:paddingStart="10dp" android:paddingTop="5dp" android:paddingEnd="10dp" android:paddingBottom="5dp">

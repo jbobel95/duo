@@ -20,13 +20,14 @@ import java.util.Date;
 import java.util.Locale;
 
 public class DuoWidget extends AppWidgetProvider {
-    static final String REFRESH = "be.duo.widget.REFRESH";
+    static final String REFRESH = "be.duo.widget.REFRESH", HEART = "be.duo.widget.HEART";
     static final String APP = "https://jbobel95.github.io/duo/";
     private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
 
     @Override
     public void onReceive(Context c, Intent i) {
         if (REFRESH.equals(i.getAction())) refreshNow(c);
+        else if (HEART.equals(i.getAction())) Hearts.tap(c.getApplicationContext());
         else super.onReceive(c, i);
     }
 
@@ -94,6 +95,13 @@ public class DuoWidget extends AppWidgetProvider {
         int ink = light ? 0xFF1B1530 : 0xFFFFFFFF, soft = light ? 0xA61B1530 : 0xD9FFFFFF;
         v.setInt(android.R.id.background, "setBackgroundResource", background(d.theme));
         v.setInt(R.id.refresh, "setColorFilter", ink);
+        int wait = Hearts.pending(c, cfg.me);
+        boolean sent = wait == 0 && Hearts.justSent(c);
+        v.setInt(R.id.heart, "setBackgroundResource", light ? R.drawable.heart_clair : R.drawable.heart);
+        v.setTextViewText(R.id.heart, wait > 0 ? "💜 +" + wait : sent ? (large ? "Envoyé ✓" : "✓") : large ? "Envoyer 💜" : "💜");
+        v.setContentDescription(R.id.heart, wait > 0 ? wait + " en cours d'envoi" : "Envoyer un cœur à " + d.other);
+        v.setOnClickPendingIntent(R.id.heart,
+                PendingIntent.getBroadcast(c, 8, new Intent(c, DuoWidget.class).setAction(HEART), FLAGS));
         for (int id : new int[]{R.id.together, R.id.quiz, R.id.label_due, R.id.amount_due}) v.setTextColor(id, ink);
         if (!small) {
             for (int id : new int[]{R.id.label_owe, R.id.amount_owe}) v.setTextColor(id, ink);
@@ -108,7 +116,7 @@ public class DuoWidget extends AppWidgetProvider {
         // Moyen : les jours et la question partagent la même ligne
         v.setTextViewText(R.id.quiz, small ? d.quizShort : large || !us ? d.quiz : w < 310 ? d.quizMini : d.quizShort);
         // Place restante pour les listes : une ligne fait 18 dp
-        int n = d.lists.size(), room = Math.max(0, (h - (small ? (us ? 114 : 97) : large ? (us ? 224 : 200) : 80)) / 18);
+        int n = d.lists.size(), room = Math.max(0, (h - (small ? (us ? 116 : 99) : large ? (us ? 240 : 216) : 98)) / 18);
         v.removeAllViews(R.id.rows);
         if (Updater.waiting(c)) {
             RemoteViews up = row(c, R.layout.widget_list, "⬆ Mise à jour : touche ici", ink);
@@ -152,7 +160,7 @@ public class DuoWidget extends AppWidgetProvider {
             }
             long at = p.getLong("at", 0);
             v.setTextViewText(R.id.status, err != null ? "⚠ " + err : at == 0 ? ""
-                    : "à jour à " + new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(at)));
+                    : "màj " + new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(at)));
         }
         return v;
     }
