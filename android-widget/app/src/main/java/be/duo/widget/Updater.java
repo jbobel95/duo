@@ -22,7 +22,7 @@ import java.net.URL;
  */
 final class Updater {
     static final String RELEASES = "https://github.com/jbobel95/duo/releases/";
-    private static final long EVERY = 3 * 3600 * 1000L, RETRY = 24 * 3600 * 1000L;
+    private static final long EVERY = 3600 * 1000L, RETRY = 24 * 3600 * 1000L;
     private static final int MAX = 30 * 1024 * 1024;
 
     private Updater() {}
@@ -44,7 +44,7 @@ final class Updater {
         return Config.prefs(c).getInt("latest", 0) > current(c);
     }
 
-    /** En arrière-plan : vérifie toutes les 3 heures et installe sans rien demander quand Android le permet. */
+    /** En arrière-plan : vérifie toutes les heures et installe sans rien demander quand Android le permet. */
     static synchronized void auto(Context c) {
         SharedPreferences p = Config.prefs(c);
         long now = System.currentTimeMillis();

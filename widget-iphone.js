@@ -311,11 +311,11 @@ function message(msg) {
 }
 
 // ---------- mise à jour du script ----------
-// Toutes les 6 heures, le script se remplace par la version publiée avec Duo (même site que l'app, rien d'autre).
+// Toutes les heures, le script se remplace par la version publiée avec Duo (même site que l'app, rien d'autre).
 async function selfUpdate() {
   try {
     const stamp = fm.joinPath(fm.cacheDirectory(), 'duo-widget-maj.txt');
-    if (fm.fileExists(stamp) && Date.now() - Number(fm.readString(stamp)) < 6 * 3600 * 1000) return;
+    if (fm.fileExists(stamp) && Date.now() - Number(fm.readString(stamp)) < 3600 * 1000) return;
     const r = new Request(APP_URL + 'widget-iphone.js');
     r.timeoutInterval = 6;
     const code = await r.loadString();
