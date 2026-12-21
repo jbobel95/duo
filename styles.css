@@ -117,6 +117,7 @@ h1 { margin: 0; font-size: 36px; line-height: 1.02; font-weight: 800; letter-spa
   transition: transform .2s var(--spring), background .2s;
 }
 .icon-btn:active { transform: scale(.9); }
+.icon-btn.accent { color: #fff; background: var(--grad); border-color: transparent; box-shadow: 0 10px 22px -10px var(--a2); }
 .icon-btn.sm { width: 36px; height: 36px; border-radius: 12px; }
 .icon-btn.sm .ic { width: 18px; height: 18px; }
 .sync-dot { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 2px var(--bg); transition: background .3s; }
@@ -171,6 +172,7 @@ h1 { margin: 0; font-size: 36px; line-height: 1.02; font-weight: 800; letter-spa
 
 /* ---------------------------------------------------------------- bulles des listes */
 .bubbles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bubbles > .empty { grid-column: 1 / -1; }
 .bubble {
   position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 176px; padding: 16px; border-radius: 28px; text-align: left;
   background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow); transition: transform .25s var(--spring);
@@ -188,11 +190,6 @@ h1 { margin: 0; font-size: 36px; line-height: 1.02; font-weight: 800; letter-spa
 .bb-peek { margin: 4px 0 12px; font-size: 13px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bb-bar { margin-top: auto; height: 5px; border-radius: 9px; background: var(--line-2); overflow: hidden; }
 .bb-bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, var(--k1), var(--k2)); }
-.bb-new { align-items: center; justify-content: center; text-align: center; color: var(--muted); background: none; border: 2px dashed var(--line-2); box-shadow: none; }
-.bb-new::before { display: none; }
-.bb-new .bb-name { font-size: 15.5px; font-weight: 700; margin-top: 10px; }
-.bb-plus { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--grad); }
-.bb-plus .ic { stroke-width: 2.6; }
 .list-back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -14px 0 -4px -7px; padding-right: 12px; font-size: 15px; font-weight: 700; color: var(--a2); }
 .list-back .ic { width: 20px; height: 20px; stroke-width: 2.6; }
 .type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }

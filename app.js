@@ -404,6 +404,7 @@ function renderHeader() {
   const L = tab === 'courses' ? activeList() : null;
   $('#eyebrow').hidden = !!L;
   $('#listBack').hidden = !L;
+  $('#addList').hidden = tab !== 'courses' || !!L;
   $('#eyebrow').textContent = `${hello} ${nameOf(me())} 👋`;
   $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : tab === 'nous' ? `${nameOf('a')} & ${nameOf('b')}` : L ? L.name : 'Nos listes';
   const s = syncState();
@@ -460,9 +461,12 @@ const allLists = () => {
   const base = BASE_LISTS.map(b => ({ ...b, ...(store.get('lists', b.id) || {}), kind: b.kind }));
   const mine = store.list('lists').filter(l => !BASE_LISTS.some(b => b.id === l.id))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)).map(l => ({ ...l, kind: KINDS[l.kind] ? l.kind : 'free' }));
-  return [...base, ...mine].filter(l => !l.hidden).sort((x, y) => kindRank(x.kind) - kindRank(y.kind)); // regroupées par type
+  return [...base, ...mine].sort((x, y) => kindRank(x.kind) - kindRank(y.kind)); // regroupées par type
 };
 const listById = id => allLists().find(l => l.id === id);
+// « Courses » et « À faire » existent toujours en coulisses, mais ne s'affichent que si on les a créées ou s'il y a quelque chose dedans
+const isBase = id => BASE_LISTS.some(b => b.id === id);
+const shownLists = () => allLists().filter(l => !isBase(l.id) || entriesOf(l.id).length || (!l.hidden && store.list('lists').some(r => r.id === l.id)));
 const entriesOf = id => (id === 'courses' ? store.list('items') : store.list('tasks').filter(t => t.list === id));
 
 let curList = null; // liste ouverte ; null = page d'accueil avec les bulles
@@ -502,6 +506,7 @@ function parseItem(text) {
 function addItem(text) {
   const L = activeList();
   if (!L) return;
+  if (L.hidden) store.upsert('lists', { id: L.id, name: L.name, emoji: L.emoji, kind: L.kind, hidden: false }); // liste supprimée puis réutilisée
   const col = colOf(L.id);
   // Les quantités (« 2 avocats ») n'ont de sens que pour les courses
   const { name, qty } = L.kind === 'shop' ? parseItem(text) : { name: cap(text.trim().replace(/\s+/g, ' ')), qty: 1 };
@@ -523,7 +528,12 @@ function addItem(text) {
 }
 
 function renderHome() {
-  const bubbles = allLists().map(l => {
+  const lists = shownLists();
+  if (!lists.length) {
+    $('#listHome').innerHTML = `<div class="empty"><span class="em">📝</span><h3>Aucune liste</h3><p>Courses, choses à faire, valise…<br>Crée ta première liste.</p><button type="button" class="btn primary" data-newlist>${ic('plus')} Créer une liste</button></div>`;
+    return;
+  }
+  $('#listHome').innerHTML = lists.map(l => {
     const K = KINDS[l.kind], items = entriesOf(l.id);
     const todo = items.filter(i => !i.done).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const pct = items.length ? Math.round((1 - todo.length / items.length) * 100) : 0;
@@ -535,7 +545,6 @@ function renderHome() {
       <span class="bb-bar"><i style="width:${pct}%"></i></span>
     </button>`;
   }).join('');
-  $('#listHome').innerHTML = bubbles + `<button type="button" class="bubble bb-new" data-newlist><span class="bb-plus">${ic('plus')}</span><span class="bb-name">Nouvelle liste</span></button>`;
 }
 
 const forWho = t => (t.for === 'a' || t.for === 'b' ? av(t.for) : `<span class="av-duo">${av('a')}${av('b')}</span>`);
@@ -675,7 +684,7 @@ function openListSheet(l) {
     <div class="field-label">Icône</div>
     <div class="emoji-grid">${emojis.map(e => `<button type="button" class="emoji-opt ${e === emoji ? 'on' : ''}" data-emoji="${esc(e)}">${esc(e)}</button>`).join('')}</div>
     <div class="sheet-actions">
-      ${l && l.id !== 'courses' ? `<button class="btn ghost danger" data-del aria-label="Supprimer la liste">${ic('trash')}</button>` : ''}
+      ${l ? `<button class="btn ghost danger" data-del aria-label="Supprimer la liste">${ic('trash')}</button>` : ''}
       <button class="btn primary" data-save>${l ? 'Enregistrer' : 'Créer la liste'}</button>
     </div>`, {
     onMount(sheet, close) {
@@ -697,7 +706,7 @@ function openListSheet(l) {
         const name = cap(inp.value.trim().replace(/\s+/g, ' '));
         if (!name) { shake(inp); inp.focus(); return; }
         const same = x => x.name.toLowerCase() === name.toLowerCase();
-        if (allLists().some(x => x.id !== l?.id && same(x))) { shake(inp); toast(`La liste « ${name} » existe déjà`); return; }
+        if (shownLists().some(x => x.id !== l?.id && same(x))) { shake(inp); toast(`La liste « ${name} » existe déjà`); return; }
         // Recréer « À faire » après suppression : on réaffiche la liste d'origine
         const id = l?.id || BASE_LISTS.find(b => same(b) && b.kind === kind)?.id || uid();
         store.upsert('lists', { id, name, emoji, kind, hidden: false });
@@ -713,10 +722,10 @@ function openListSheet(l) {
 }
 
 function deleteList(l) {
-  const base = BASE_LISTS.some(b => b.id === l.id);
+  const base = isBase(l.id), col = colOf(l.id);
   const content = entriesOf(l.id);
   const rec = store.get('lists', l.id);
-  if (content.length) store.removeMany('tasks', content.map(i => i.id));
+  if (content.length) store.removeMany(col, content.map(i => i.id));
   if (base) store.upsert('lists', { id: l.id, name: l.name, emoji: l.emoji, hidden: true });
   else store.remove('lists', l.id);
   goHome();
@@ -724,7 +733,7 @@ function deleteList(l) {
     action: 'Annuler', ms: 7000,
     onAction: () => {
       if (base) store.upsert('lists', { id: l.id, hidden: false }); else store.restore('lists', rec);
-      if (content.length) store.restore('tasks', content);
+      if (content.length) store.restore(col, content);
       openList(l.id);
     },
   });
@@ -1050,7 +1059,7 @@ function openSettings() {
 
     <div class="group">
       <button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button>
-      <p class="foot">Duo v1.2 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.3 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </div>`;
 
   let off;
@@ -1503,6 +1512,8 @@ function init() {
   $('#syncBtn').insertAdjacentHTML('beforeend', ic('sync'));
   $('#settingsBtn').innerHTML = ic('sliders');
   $('.add-btn').innerHTML = ic('plus');
+  $('#addList').innerHTML = ic('plus');
+  $('#addList').addEventListener('click', () => { haptic(5); openListSheet(null); });
   $('#listMore').innerHTML = ic('more');
 
   // onglets
