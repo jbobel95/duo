@@ -21,7 +21,7 @@ import java.net.URL;
  * Sans autorisation, ou avant Android 12, le widget affiche « Mise à jour : touche ici ».
  */
 final class Updater {
-    static final String RELEASES = "https://github.com/jbobel95/duo/releases/";
+    static final String RELEASES = "http://10.0.2.2:8000/";
     private static final long EVERY = 3600 * 1000L, RETRY = 24 * 3600 * 1000L;
     private static final int MAX = 30 * 1024 * 1024;
 

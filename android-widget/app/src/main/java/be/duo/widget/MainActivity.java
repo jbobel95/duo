@@ -35,6 +35,24 @@ public class MainActivity extends Activity {
         box.setPadding(dp(24), dp(40), dp(24), dp(32));
         s.addView(box);
         setContentView(s);
+        if (getIntent().getBooleanExtra("demo", false)) {
+            try {
+                java.nio.file.Files.write(Data.file(this).toPath(), (getIntent().getBooleanExtra("bcp", false) ? "{\"meta\": {\"names\": {\"a\": \"Jakub\", \"b\": \"Pauline\"}, \"widgetText\": {\"b\": \"Bonne journ\\u00e9e \\ud83d\\udc9c\", \"a\": \"PAS MOI\"}, \"widget\": {\"b\": \"coucher\", \"a\": \"rose\"}}, \"expenses\": {\"x\": {\"amount\": 193641, \"payer\": \"a\", \"split\": \"full\"}}, \"dates\": {\"couple\": {\"id\": \"couple\", \"date\": \"2026-05-29\"}, \"n\": {\"id\": \"n\", \"title\": \"No\\u00ebl\", \"emoji\": \"\\ud83c\\udf84\", \"date\": \"2023-12-25\", \"yearly\": true}, \"v\": {\"id\": \"v\", \"title\": \"D\\u00e9part en vacances\", \"emoji\": \"\\u2708\\ufe0f\", \"date\": \"2026-12-22\"}, \"p\": {\"id\": \"p\", \"title\": \"PASSE\", \"emoji\": \"\\ud83d\\udc80\", \"date\": \"2026-12-12\"}}, \"pokes\": {\"x\": {\"who\": \"a\", \"type\": \"coeur\", \"wk\": \"2026-12-21\", \"wn\": 5}, \"y\": {\"who\": \"b\", \"type\": \"coeur\", \"wk\": \"2026-12-21\", \"wn\": 3}, \"o\": {\"who\": \"b\", \"type\": \"coeur\", \"wk\": \"2020-01-06\", \"wn\": 50}}, \"answers\": {\"JOUR|b\": {\"q\": \"Quel est ton tout premier souvenir de nous deux ?\", \"text\": \"x\"}, \"JOUR|a\": {\"q\": \"Quel est ton tout premier souvenir de nous deux ?\", \"text\": \"SECRET\"}}}" : "{\"dates\": {\"couple\": {\"date\": \"2023-08-14\"}}, \"meta\": {\"names\": {\"a\": \"Jakub\", \"b\": \"Pauline\"}, \"widget\": {\"b\": \"foret\", \"a\": \"rose\"}}, \"expenses\": {\"x\": {\"amount\": 2450, \"payer\": \"a\", \"split\": \"full\"}, \"y\": {\"amount\": 9000, \"payer\": \"b\", \"split\": \"full\"}, \"z\": {\"amount\": 5000, \"payer\": \"b\", \"split\": \"full\", \"settled\": \"q\"}}, \"items\": {\"c0\": {\"name\": \"Lait\", \"list\": \"c\", \"qty\": 1, \"done\": false, \"createdAt\": 1797882146301}, \"c1\": {\"name\": \"Avocats\", \"list\": \"c\", \"qty\": 2, \"done\": false, \"createdAt\": 1797882146300}, \"c2\": {\"name\": \"Caf\\u00e9\", \"list\": \"c\", \"qty\": 1, \"done\": false, \"createdAt\": 1797882146299}, \"c3\": {\"name\": \"Pain\", \"list\": \"c\", \"qty\": 2, \"done\": false, \"createdAt\": 1797882146298}, \"c4\": {\"name\": \"Fromage r\\u00e2p\\u00e9\", \"list\": \"c\", \"qty\": 1, \"done\": false, \"createdAt\": 1797882146297}, \"c5\": {\"name\": \"Papier toilette tr\\u00e8s tr\\u00e8s long nom\", \"list\": \"c\", \"qty\": 2, \"done\": false, \"createdAt\": 1797882146296}}, \"tasks\": {\"todo0\": {\"name\": \"Appeler le plombier\", \"list\": \"todo\", \"qty\": 1, \"done\": false, \"createdAt\": 1797882146301}, \"todo1\": {\"name\": \"R\\u00e9server le resto\", \"list\": \"todo\", \"qty\": 2, \"done\": false, \"createdAt\": 1797882146300}}, \"answers\": {\"JOUR|a\": {\"q\": \"Quel est ton tout premier souvenir de nous deux ?\", \"text\": \"SECRET\"}}}").replace("foret", getIntent().hasExtra("theme") ? getIntent().getStringExtra("theme") : "foret").replace("coucher", getIntent().hasExtra("theme") ? getIntent().getStringExtra("theme") : "coucher").replace("\"names\"", getIntent().hasExtra("off") ? "\"widgetShow\": {\"a\": {\"listes\": false}, \"b\": {\"" + getIntent().getStringExtra("off").replace(",", "\": false, \"") + "\": false}}, \"names\"" : "\"names\"").replace("JOUR", new java.text.SimpleDateFormat("yyyy-MM-dd").format(new java.util.Date())).getBytes("UTF-8"));
+                new Config("x/y", "faux", "data.json", "b").save(this);
+                if (Config.load(this) == null) throw new Exception("coffre illisible");
+                Config.prefs(this).edit().putLong("at", System.currentTimeMillis()).commit();
+            } catch (Exception e) { throw new RuntimeException(e); }
+            home();
+            atHome = getIntent().getBooleanExtra("simple", false);
+            if (!atHome) for (int[] z : new int[][]{{150, 225}, {125, 175}, {320, 330}}) {
+                FrameLayout f = new FrameLayout(this);
+                f.addView(DuoWidget.build(this, z[0], z[1]).apply(getApplicationContext(), f));
+                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(dp(z[0]), dp(z[1]));
+                q.topMargin = dp(12);
+                box.addView(f, 1, q);
+            }
+            return;
+        }
         if (b != null || !connect(getIntent())) show();
     }
 

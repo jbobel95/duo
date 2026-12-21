@@ -1,0 +1,32 @@
+name: Essai widget
+on:
+  push:
+    branches: [essai-widget]
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { part: [affichage, coeur] }
+    env: { PART: '${{ matrix.part }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - run: gradle --no-daemon assembleDebug
+        working-directory: android-widget
+      - run: cp android-widget/app/build/outputs/apk/debug/app-debug.apk v1.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash emu.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'captures-${{ matrix.part }}', path: 'shot*.png' }

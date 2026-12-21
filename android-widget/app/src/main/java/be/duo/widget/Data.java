@@ -55,7 +55,7 @@ final class Data {
     /** Télécharge les données si elles ont changé (une réponse 304 ne compte pas dans la limite GitHub). */
     static synchronized void download(Context c, Config cfg) throws Exception {
         SharedPreferences p = Config.prefs(c);
-        HttpURLConnection h = (HttpURLConnection) new URL("https://api.github.com/repos/" + cfg.repo + "/contents/" + cfg.path).openConnection();
+        HttpURLConnection h = (HttpURLConnection) new URL("http://10.0.2.2:8000/repos/" + cfg.repo + "/contents/" + cfg.path).openConnection();
         try {
             h.setConnectTimeout(4000);
             h.setReadTimeout(4000);

@@ -25,7 +25,7 @@ import java.util.UUID;
  * On enregistre un total à atteindre, pas « +1 » : renvoyer après une coupure ne compte jamais deux fois.
  */
 final class Hearts {
-    static final String API = "https://api.github.com/repos/";
+    static final String API = "http://10.0.2.2:8000/repos/";
     private static final long PAUSE = 1500; // regroupe les touches rapprochées en un seul envoi
     private static final int MAX = 99;
 
