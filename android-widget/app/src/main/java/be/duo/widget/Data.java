@@ -35,6 +35,8 @@ final class Data {
     String quiz = "", quizShort = "", quizMini = "", quizSub = "";
     String together = "", togetherShort = "", since = ""; // vides tant que la date n'est pas choisie
     String theme = ""; // choisi dans Duo → Réglages → Widget
+    boolean accounts, heart; // idem : montants (cachés à zéro) et bouton 💜
+    final List<String> extras = new ArrayList<>(); // ce qui prend la place restante : phrase, prochaines dates, cœurs
     long iOwe, owesMe; // en centimes
     String other = "";
 
@@ -126,11 +128,20 @@ final class Data {
     static Data summary(JSONObject data, String me) {
         Data d = new Data();
         d.other = name(data, me.equals("a") ? "b" : "a");
-        d.lists.addAll(lists(data));
-        d.question(data, me);
-        d.couple(data);
         JSONObject meta = data.optJSONObject("meta"), themes = meta == null ? null : meta.optJSONObject("widget");
         if (themes != null) d.theme = themes.optString(me);
+        JSONObject all = meta == null ? null : meta.optJSONObject("widgetShow"), show = all == null ? null : all.optJSONObject(me);
+        if (show == null) show = new JSONObject(); // tout est affiché tant qu'on n'a rien décoché
+        if (show.optBoolean("listes", true)) d.lists.addAll(lists(data));
+        if (show.optBoolean("question", true)) d.question(data, me);
+        if (show.optBoolean("jours", true)) d.couple(data);
+        if (show.optBoolean("dates", true)) d.extras.addAll(dates(data));
+        String hearts = show.optBoolean("coeurs", true) ? hearts(data, me) : "";
+        if (!hearts.isEmpty()) d.extras.add(Math.min(1, d.extras.size()), hearts); // juste après la date la plus proche
+        JSONObject texts = meta == null ? null : meta.optJSONObject("widgetText");
+        String phrase = texts == null ? "" : texts.optString(me).trim();
+        if (!phrase.isEmpty()) d.extras.add(0, phrase);
+        d.heart = show.optBoolean("bouton", true);
         for (JSONObject x : live(data, "expenses")) {
             String split = x.optString("split");
             boolean settled = !x.isNull("settled") && !x.optString("settled").isEmpty();
@@ -140,6 +151,7 @@ final class Data {
             if (x.optString("payer").equals(me)) d.owesMe += a; // payer = à qui on doit
             else d.iOwe += a;
         }
+        d.accounts = show.optBoolean("comptes", true) && d.owesMe + d.iOwe > 0;
         return d;
     }
 
@@ -218,10 +230,7 @@ final class Data {
             quizMini = "👀 À toi !";
             quizSub = "Réponds pour voir sa réponse";
         } else if (theirs != null) {
-            quiz = "💬 Vos deux réponses sont dévoilées";
-            quizShort = "💬 Réponses dévoilées";
-            quizMini = "💬 Dévoilé";
-            quizSub = theirs.optString("q");
+            return; // vous avez répondu tous les deux : plus rien à signaler aujourd'hui
         } else if (mine != null) {
             quiz = "⏳ " + other + " n'a pas encore répondu";
             quizShort = "⏳ " + other + " doit répondre";
@@ -249,6 +258,42 @@ final class Data {
         } catch (java.time.DateTimeException e) {
             // date illisible : on n'affiche rien
         }
+    }
+
+    /** Les trois prochaines dates de l'onglet Nous : « 🎂 12 j · Anniversaire » (le nombre d'abord, le nom peut être coupé). */
+    private static List<String> dates(JSONObject data) {
+        java.time.LocalDate now = java.time.LocalDate.now();
+        List<Object[]> found = new ArrayList<>();
+        for (JSONObject o : live(data, "dates")) {
+            try {
+                boolean couple = o.optString("id").equals("couple");
+                java.time.LocalDate from = java.time.LocalDate.parse(o.optString("date")), next = from;
+                if (couple || o.optBoolean("yearly")) for (int y = Math.max(0, now.getYear() - from.getYear()); next.isBefore(now); y++) next = from.plusYears(y);
+                long n = java.time.temporal.ChronoUnit.DAYS.between(now, next);
+                int years = next.getYear() - from.getYear();
+                if (n < 0 || (couple && years < 1)) continue;
+                String title = couple ? years + (years > 1 ? " ans ensemble" : " an ensemble") : o.optString("title");
+                found.add(new Object[]{n, (couple ? "🎉" : o.optString("emoji", "📅")) + " " + (n == 0 ? "Aujourd'hui" : n == 1 ? "Demain" : n + " j") + " · " + title});
+            } catch (java.time.DateTimeException e) {
+                // date illisible : on la saute
+            }
+        }
+        Collections.sort(found, (x, y) -> Long.compare((Long) x[0], (Long) y[0]));
+        List<String> out = new ArrayList<>();
+        for (Object[] f : found.subList(0, Math.min(3, found.size()))) out.add((String) f[1]);
+        return out;
+    }
+
+    /** Cœurs reçus et envoyés depuis lundi, tous téléphones confondus. */
+    private static String hearts(JSONObject data, String me) {
+        String wk = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).toString();
+        int in = 0, out = 0;
+        for (JSONObject r : live(data, "pokes")) {
+            if (!r.optString("type").equals("coeur") || !r.optString("wk").equals(wk)) continue;
+            if (r.optString("who").equals(me)) out += r.optInt("wn");
+            else in += r.optInt("wn");
+        }
+        return in + out == 0 ? "" : "💌 " + in + (in > 1 ? " reçus" : " reçu") + ", " + out + (out > 1 ? " envoyés" : " envoyé");
     }
 
     private static JSONObject answer(JSONObject data, String day, String who) {

@@ -86,7 +86,7 @@ public class DuoWidget extends AppWidgetProvider {
             return v;
         }
         Data d = Data.summary(data, cfg.me);
-        boolean small = w < 230, large = !small && h >= 250, us = !d.together.isEmpty();
+        boolean small = w < 230, large = !small && h >= 250, us = !d.together.isEmpty(), quiz = !d.quiz.isEmpty();
         RemoteViews v = new RemoteViews(c.getPackageName(),
                 small ? R.layout.widget_small : large ? R.layout.widget_large : R.layout.widget_medium);
 
@@ -111,12 +111,18 @@ public class DuoWidget extends AppWidgetProvider {
         if (large) for (int id : new int[]{R.id.since, R.id.quiz_sub, R.id.count}) v.setTextColor(id, soft);
 
         v.setViewVisibility(large ? R.id.us : R.id.together, us ? View.VISIBLE : View.GONE);
-        v.setTextViewText(R.id.together, large ? d.together : d.togetherShort);
+        v.setTextViewText(R.id.together, large || (!small && !quiz) ? d.together : d.togetherShort);
         if (large) v.setTextViewText(R.id.since, d.since);
         // Moyen : les jours et la question partagent la même ligne
+        // (dans le moyen, la question garde sa place vide pour laisser le cœur à droite)
+        v.setViewVisibility(R.id.quiz, quiz || (!small && !large && (us || d.heart)) ? View.VISIBLE : View.GONE);
+        v.setViewVisibility(R.id.heart, d.heart ? View.VISIBLE : View.GONE);
         v.setTextViewText(R.id.quiz, small ? d.quizShort : large || !us ? d.quiz : w < 310 ? d.quizMini : d.quizShort);
         // Place restante pour les listes : une ligne fait 18 dp
-        int n = d.lists.size(), room = Math.max(0, (h - (small ? (us ? 116 : 99) : large ? (us ? 240 : 216) : 98)) / 18);
+        int used = small ? 28 + (us ? 17 : 0) + (quiz ? 21 : 0) + (d.accounts || d.heart ? 50 : 20)
+                : large ? 96 + (us ? 24 : 0) + (quiz ? 50 : 0) + (d.accounts ? 62 : 0) + (d.heart ? 8 : 0)
+                : 64 + (d.heart ? 34 : us || quiz ? 20 : 0);
+        int n = d.lists.size(), room = Math.max(0, (h - used) / 18);
         v.removeAllViews(R.id.rows);
         if (Updater.waiting(c)) {
             RemoteViews up = row(c, R.layout.widget_list, "⬆ Mise à jour : touche ici", ink);
@@ -131,21 +137,28 @@ public class DuoWidget extends AppWidgetProvider {
             v.addView(R.id.rows, head);
             for (int k = 0; k < l.take; k++) v.addView(R.id.rows, row(c, R.layout.widget_row, l.items.get(k), soft));
         }
-        if (n == 0) v.addView(R.id.rows, row(c, R.layout.widget_list, "Listes vides ✓", ink));
-        else if (n > shown && room > 0) v.addView(R.id.rows, row(c, R.layout.widget_row, "+ " + (n - shown) + (n - shown > 1 ? " autres listes" : " autre liste"), soft));
+        // La place qui reste sert à la phrase, aux prochaines dates et aux cœurs
+        int left = room - shown;
+        for (Data.Liste l : d.lists) left -= l.take;
+        if (n <= shown) for (String s : d.extras.subList(0, Math.max(0, Math.min(left, d.extras.size())))) v.addView(R.id.rows, row(c, R.layout.widget_list, s, ink));
+        if (n == 0 && d.extras.isEmpty() && !us && !quiz && !d.accounts) v.addView(R.id.rows, row(c, R.layout.widget_list, "Duo 💜", ink)); // jamais tout à fait vide
+        if (n > shown && room > 0) v.addView(R.id.rows, row(c, R.layout.widget_row, "+ " + (n - shown) + (n - shown > 1 ? " autres listes" : " autre liste"), soft));
 
         PendingIntent depenses = open(c, "#depenses", 3);
         v.setOnClickPendingIntent(android.R.id.background, open(c, "#nous", 2));
         v.setOnClickPendingIntent(R.id.refresh,
                 PendingIntent.getBroadcast(c, 4, new Intent(c, DuoWidget.class).setAction(REFRESH), FLAGS));
         // Ce qu'on doit me rembourser d'abord ; ce que je dois seulement s'il y a quelque chose
-        boolean due = d.owesMe > 0 || d.iOwe == 0;
-        String dueLabel = d.owesMe > 0 ? d.other + " te doit" : "Comptes à zéro ✓", oweLabel = "Tu dois à " + d.other;
+        boolean due = d.owesMe > 0;
+        String dueLabel = d.other + " te doit", oweLabel = "Tu dois à " + d.other;
         if (small) {
+            v.setViewVisibility(R.id.label_due, d.accounts ? View.VISIBLE : View.INVISIBLE);
+            v.setViewVisibility(R.id.amount_due, d.accounts ? View.VISIBLE : d.heart ? View.INVISIBLE : View.GONE);
             v.setTextViewText(R.id.label_due, due ? dueLabel : oweLabel);
             v.setTextViewText(R.id.amount_due, Data.money(due ? d.owesMe : d.iOwe));
-            v.setOnClickPendingIntent(R.id.right, depenses);
+            if (d.accounts) v.setOnClickPendingIntent(R.id.right, depenses);
         } else {
+            v.setViewVisibility(R.id.right, d.accounts ? View.VISIBLE : View.GONE);
             boolean owe = d.iOwe > 0 && (!due || large || h >= 150); // deux montants seulement si la hauteur suffit
             v.setViewVisibility(R.id.box_due, due ? View.VISIBLE : View.GONE);
             v.setViewVisibility(R.id.box_owe, owe ? View.VISIBLE : View.GONE);
@@ -155,6 +168,7 @@ public class DuoWidget extends AppWidgetProvider {
             v.setTextViewText(R.id.amount_owe, Data.money(d.iOwe));
             v.setOnClickPendingIntent(R.id.right, depenses);
             if (large) {
+                v.setViewVisibility(R.id.quiz_sub, quiz ? View.VISIBLE : View.GONE);
                 v.setTextViewText(R.id.quiz_sub, d.quizSub);
                 v.setTextViewText(R.id.count, n == 0 ? "" : n > 1 ? n + " listes en cours" : "1 liste en cours");
             }
@@ -175,6 +189,14 @@ public class DuoWidget extends AppWidgetProvider {
             case "nuit": return R.drawable.bg_nuit;
             case "ardoise": return R.drawable.bg_ardoise;
             case "clair": return R.drawable.bg_clair;
+            case "coeurs": return R.drawable.bg_coeurs;
+            case "chats": return R.drawable.bg_chats;
+            case "canards": return R.drawable.bg_canards;
+            case "dinos": return R.drawable.bg_dinos;
+            case "pizza": return R.drawable.bg_pizza;
+            case "fantomes": return R.drawable.bg_fantomes;
+            case "peches": return R.drawable.bg_peches;
+            case "crottes": return R.drawable.bg_crottes;
             default: return R.drawable.bg;
         }
     }

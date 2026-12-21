@@ -1049,7 +1049,7 @@ function widgetLink() {
   return `intent://connect?${q}#Intent;scheme=duowidget;package=be.duo.widget;end`;
 }
 let widgetJS = null; // chargé à l'avance : sur iPhone, copier doit se faire tout de suite au toucher
-// Thèmes du widget (mêmes couleurs dans widget-iphone.js et android-widget)
+// Thèmes du widget (mêmes couleurs dans widget-iphone.js et android-widget) ; m : à motifs (images dans motifs/)
 const WIDGET_THEMES = [
   { id: 'duo', l: 'Duo', c: ['#7c5cff', '#ff5c8a', '#ffaa6e'] },
   { id: 'ocean', l: 'Océan', c: ['#1b3fa0', '#1a78c2', '#1a9e9a'] },
@@ -1059,8 +1059,28 @@ const WIDGET_THEMES = [
   { id: 'nuit', l: 'Nuit', c: ['#0c0a18', '#1f1a3a', '#3d3178'] },
   { id: 'ardoise', l: 'Ardoise', c: ['#1f2937', '#3a475a', '#5f6f86'] },
   { id: 'clair', l: 'Clair', c: ['#ffffff', '#f8f4ff', '#ece4ff'] },
+  { id: 'coeurs', l: 'Cœurs', c: ['#b3175a', '#e2447f', '#ff8a7a'], m: true },
+  { id: 'chats', l: 'Chats', c: ['#4b2fae', '#7a4fe0', '#b06ad9'], m: true },
+  { id: 'canards', l: 'Canards', c: ['#0f5fa8', '#1583c4', '#22a6b8'], m: true },
+  { id: 'dinos', l: 'Dinos', c: ['#0d4a3a', '#18735a', '#3a9468'], m: true },
+  { id: 'pizza', l: 'Pizza', c: ['#7c1420', '#b52a2a', '#d9582f'], m: true },
+  { id: 'fantomes', l: 'Fantômes', c: ['#0c0a18', '#231c46', '#4a3587'], m: true },
+  { id: 'peches', l: 'Pêches', c: ['#a8285e', '#d94f6b', '#ef7f63'], m: true },
+  { id: 'crottes', l: 'Crottes', c: ['#3b2216', '#5e3823', '#8a5a35'], m: true },
 ];
-const gradOf = t => `linear-gradient(135deg, ${t.c[0]}, ${t.c[1]} 60%, ${t.c[2]})`;
+// Ce que chacun choisit d'afficher (meta.widgetShow et widgetText, lus par les deux widgets) ; tout est coché au départ
+// libre : prend seulement la place qui reste
+const WIDGET_PARTS = [
+  { id: 'jours', i: '💜', l: 'Jours ensemble' },
+  { id: 'question', i: '❓', l: 'Question du jour', s: 'Disparaît quand vous avez répondu tous les deux' },
+  { id: 'listes', i: '🛒', l: 'Listes en cours', s: 'Disparaissent quand elles sont vides' },
+  { id: 'comptes', i: '💶', l: 'Qui doit combien', s: 'Disparaît quand les comptes sont à zéro' },
+  { id: 'bouton', i: '👆', l: 'Bouton 💜', s: 'Envoie un cœur sans ouvrir Duo', android: true },
+  { id: 'dates', i: '📅', l: 'Prochaines dates', s: "Vos comptes à rebours de l'onglet Nous", libre: true },
+  { id: 'coeurs', i: '💌', l: 'Cœurs de la semaine', s: 'Reçus et envoyés', libre: true },
+];
+const widgetShows = id => store.data.meta.widgetShow?.[me()]?.[id] !== false;
+const gradOf = (t, size = 'cover') => `${t.m ? `url(motifs/${t.id}.jpg) center / ${size}, ` : ''}linear-gradient(135deg, ${t.c[0]}, ${t.c[1]} 60%, ${t.c[2]})`;
 const widgetTheme = () => WIDGET_THEMES.find(t => t.id === store.data.meta.widget?.[me()]) || WIDGET_THEMES[0];
 
 function openSettings() {
@@ -1068,6 +1088,7 @@ function openSettings() {
   const gh = store.synced;
   const theme = localStorage.getItem('duo:theme') || 'auto';
   const go = (page, ico, label, id, val = '') => `<button type="button" class="row nav" data-go="${page}"><span class="nav-ico">${ico}</span><span class="nav-l">${label}</span><span class="nav-val" id="${id}">${val}</span>${ic('chev')}</button>`;
+  const parts = libre => WIDGET_PARTS.filter(p => !!p.libre === libre && (!p.android || isAndroid())).map(p => `<button type="button" class="row nav" role="switch" data-part="${p.id}"><span class="nav-ico">${p.i}</span><span class="nav-l">${p.l}${p.s ? `<small>${p.s}</small>` : ''}</span><i class="sw"></i></button>`).join('');
   const html = `
     <div class="sheet-head set-head"><button class="icon-btn sm" data-back aria-label="Retour aux réglages" hidden>${ic('back')}</button><h3>Réglages</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
 
@@ -1083,7 +1104,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v1.4 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.5 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>
@@ -1110,8 +1131,17 @@ function openSettings() {
     <section class="set-page" data-page="widget" hidden>
       <div class="group"><h4>Thème de ton widget</h4>
         <div class="wt-preview" id="wtPreview" aria-hidden="true"></div>
-        <div class="wt-grid" id="wtGrid">${WIDGET_THEMES.map(t => `<button type="button" class="wt" data-wt="${t.id}"><i style="background:${gradOf(t)}"></i><span>${t.l}</span></button>`).join('')}</div>
-        <p class="foot left">Le widget change de couleur à sa prochaine actualisation.</p>
+        ${[false, true].map(m => `<div class="wt-grid">${WIDGET_THEMES.filter(t => !!t.m === m).map(t => `<button type="button" class="wt" data-wt="${t.id}"><i style="background:${gradOf(t, '190px')}"></i><span>${t.l}</span></button>`).join('')}</div>`).join('<h4 class="wt-h">À motifs</h4>')}
+      </div>
+      <div class="group"><h4>Ce qui s'affiche</h4>
+        <div class="group-card">${parts(false)}</div>
+      </div>
+      <div class="group"><h4>Quand il reste de la place</h4>
+        <div class="group-card">
+          <label class="row wt-text"><span class="nav-ico">✏️</span><input id="wText" maxlength="40" value="${esc(store.data.meta.widgetText?.[me()] || '')}" placeholder="Une phrase à toi" aria-label="Une phrase à afficher sur ton widget"></label>
+          ${parts(true)}
+        </div>
+        <p class="foot left">Par exemple quand vos listes sont vides. Le widget change à sa prochaine actualisation.</p>
       </div>
       <div class="group"><h4>Installation</h4>
       ${isAndroid() ? `<div class="group-card steps">
@@ -1162,7 +1192,17 @@ function openSettings() {
           const p = $('#wtPreview', sheet);
           p.style.background = gradOf(t);
           p.classList.toggle('light', t.id === 'clair');
-          p.innerHTML = `<b>💜 ${days.toLocaleString('fr-BE')} jour${days > 1 ? 's' : ''}</b><span>🛒 <b>Courses</b> 4</span><em><small>${esc(nameOf(other(me())))} te doit</small><b>24,50 €</b></em>`;
+          $$('[data-part]', sheet).forEach(b => b.setAttribute('aria-checked', widgetShows(b.dataset.part)));
+          p.innerHTML = [
+            widgetShows('jours') && `<b>💜 ${days.toLocaleString('fr-BE')} jour${days > 1 ? 's' : ''}</b>`,
+            widgetShows('question') && '<span>❓ Question du jour</span>',
+            widgetShows('listes') && '<span>🛒 <b>Courses</b> 4</span>',
+            store.data.meta.widgetText?.[me()] && `<span>${esc(store.data.meta.widgetText[me()])}</span>`,
+            widgetShows('dates') && '<span>🎂 12 j · Anniversaire</span>',
+            widgetShows('coeurs') && '<span>💌 5 reçus, 3 envoyés</span>',
+            widgetShows('comptes') && `<em><small>${esc(nameOf(other(me())))} te doit</small><b>24,50 €</b></em>`,
+            isAndroid() && widgetShows('bouton') && '<u>💜</u>',
+          ].filter(Boolean).join('');
         }
         const r = store.rate, rt = $('#rateText', sheet);
         if (rt && r) rt.textContent = `${r.remaining.toLocaleString('fr-BE')} / ${r.limit.toLocaleString('fr-BE')} restantes`;
@@ -1201,6 +1241,7 @@ function openSettings() {
       const saveNames = () => store.setMeta({ names: { a: $('#nA', sheet).value.trim() || 'Moi', b: $('#nB', sheet).value.trim() || 'Toi' } });
       $('#nA', sheet).addEventListener('change', saveNames);
       $('#nB', sheet).addEventListener('change', saveNames);
+      $('#wText', sheet)?.addEventListener('change', e => { store.setMeta({ widgetText: { ...store.data.meta.widgetText, [me()]: e.target.value.trim() } }); paint(); });
       bindSegs(sheet, (name, v) => {
         if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); refreshPush(); paint(); paintPush(); }
         if (name === 'theme') { localStorage.setItem('duo:theme', v); document.documentElement.dataset.theme = v; }
@@ -1213,6 +1254,14 @@ function openSettings() {
         if (e.target.closest('[data-back]')) { haptic(5); show('home'); return; }
         const wt = e.target.closest('[data-wt]');
         if (wt) { haptic(5); store.setMeta({ widget: { ...store.data.meta.widget, [me()]: wt.dataset.wt } }); paint(); return; }
+        const part = e.target.closest('[data-part]')?.dataset.part;
+        if (part) {
+          haptic(5);
+          const all = store.data.meta.widgetShow || {};
+          store.setMeta({ widgetShow: { ...all, [me()]: { ...all[me()], [part]: !widgetShows(part) } } });
+          paint();
+          return;
+        }
         const a = e.target.closest('[data-a]')?.dataset.a;
         if (!a) return;
         if (a === 'sync') store.sync();

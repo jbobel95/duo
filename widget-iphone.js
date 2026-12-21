@@ -16,7 +16,18 @@ const THEMES = {
   nuit: ['#0c0a18', '#1f1a3a', '#3d3178'],
   ardoise: ['#1f2937', '#3a475a', '#5f6f86'],
   clair: ['#ffffff', '#f8f4ff', '#ece4ff'],
+  // à motifs : l'image vient du site de Duo, ces couleurs servent tant qu'elle n'est pas là
+  coeurs: ['#b3175a', '#e2447f', '#ff8a7a'],
+  chats: ['#4b2fae', '#7a4fe0', '#b06ad9'],
+  canards: ['#0f5fa8', '#1583c4', '#22a6b8'],
+  dinos: ['#0d4a3a', '#18735a', '#3a9468'],
+  pizza: ['#7c1420', '#b52a2a', '#d9582f'],
+  fantomes: ['#0c0a18', '#231c46', '#4a3587'],
+  peches: ['#a8285e', '#d94f6b', '#ef7f63'],
+  crottes: ['#3b2216', '#5e3823', '#8a5a35'],
 };
+const MOTIFS = ['coeurs', 'chats', 'canards', 'dinos', 'pizza', 'fantomes', 'peches', 'crottes'];
+let picture = null;
 let colors = THEMES.duo, ink = '#ffffff', WHITE = new Color(ink), SOFT = new Color(ink, 0.78);
 function useTheme(id) {
   const light = id === 'clair';
@@ -24,6 +35,22 @@ function useTheme(id) {
   ink = light ? '#1b1530' : '#ffffff';
   WHITE = new Color(ink);
   SOFT = new Color(ink, light ? 0.62 : 0.78);
+}
+/** Image du thème à motifs, téléchargée une seule fois puis gardée sur l'iPhone. */
+async function loadPicture(id, family) {
+  picture = null;
+  if (!MOTIFS.includes(id)) return;
+  try {
+    const name = family === 'small' ? `${id}-petit.jpg` : `${id}.jpg`, file = fm.joinPath(fm.cacheDirectory(), `duo-motif-1-${name}`);
+    if (!fm.fileExists(file)) {
+      const r = new Request(`${APP_URL}motifs/${name}`);
+      r.timeoutInterval = 8;
+      const img = await r.loadImage();
+      if (r.response.statusCode !== 200) return;
+      fm.writeImage(file, img);
+    }
+    picture = fm.readImage(file);
+  } catch (e) { /* hors ligne : seulement les couleurs */ }
 }
 /** Fond léger des encadrés */
 const tint = a => new Color(ink, ink === '#ffffff' ? a : a / 3);
@@ -180,6 +207,28 @@ function together(data) {
   return { short, long: `${short} ensemble`, since: [y && `${y} an${y > 1 ? 's' : ''}`, m && `${m} mois`].filter(Boolean).join(' et ') };
 }
 
+/** Les trois prochaines dates de l'onglet Nous (le nombre de jours d'abord, le nom peut être coupé). */
+function nextDates(data, live) {
+  const num = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 864e5);
+  const [ty, tm, td] = today().split('-').map(Number), t = num(ty, tm, td);
+  return live(data.dates).filter(d => d.date).map(d => {
+    const couple = d.id === 'couple', [y, m, j] = d.date.split('-').map(Number);
+    let year = y;
+    if ((couple || d.yearly) && num(y, m, j) < t) year = num(ty, m, j) >= t ? ty : ty + 1;
+    const n = num(year, m, j) - t, years = year - y;
+    const title = couple ? `${years} an${years > 1 ? 's' : ''} ensemble` : d.title;
+    return { n, ok: n >= 0 && (!couple || years > 0), s: `${couple ? '🎉' : d.emoji || '📅'} ${n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : `${n} j`} · ${title}` };
+  }).filter(d => d.ok).sort((a, b) => a.n - b.n).slice(0, 3).map(d => d.s);
+}
+
+/** Cœurs reçus et envoyés depuis lundi, tous téléphones confondus. */
+function weekHearts(data, live, me) {
+  const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const wk = iso(d), sum = mine => live(data.pokes).filter(p => p.type === 'coeur' && p.wk === wk && (p.who === me) === mine).reduce((s, p) => s + (p.wn || 0), 0);
+  const i = sum(false), o = sum(true);
+  return i + o ? `💌 ${i} reçu${i > 1 ? 's' : ''}, ${o} envoyé${o > 1 ? 's' : ''}` : '';
+}
+
 function summary(data, me) {
   const live = o => Object.values(o || {}).filter(r => !r.deleted);
   const names = (data.meta && data.meta.names) || { a: '?', b: '?' };
@@ -191,10 +240,19 @@ function summary(data, me) {
   const ans = who => { const r = (data.answers || {})[`${today()}|${who}`]; return r && !r.deleted ? r : null; };
   const mine = ans(me), theirs = ans(other);
   const quiz = theirs && !mine ? { short: `👀 ${o} a répondu !`, long: `👀 ${o} a répondu à la question du jour`, sub: 'Réponds pour voir sa réponse' }
-    : theirs ? { short: '💬 Réponses dévoilées', long: '💬 Vos deux réponses sont dévoilées', sub: theirs.q }
+    : theirs ? null // vous avez répondu tous les deux : plus rien à signaler aujourd'hui
     : mine ? { short: `⏳ ${o} doit répondre`, long: `⏳ ${o} n'a pas encore répondu`, sub: mine.q }
     : { short: '❓ Question du jour', long: "❓ La question du jour t'attend", sub: 'Réponds en premier' };
-  return { lists: openLists(data, live), together: together(data), theme: ((data.meta || {}).widget || {})[me], quiz, iOwe, owesMe, otherName: o };
+  // Duo → Réglages → Widget : tout est affiché tant qu'on n'a rien décoché
+  const show = ((data.meta || {}).widgetShow || {})[me] || {}, on = k => show[k] !== false;
+  const extras = on('dates') ? nextDates(data, live) : [], hearts = on('coeurs') ? weekHearts(data, live, me) : '';
+  if (hearts) extras.splice(1, 0, hearts); // juste après la date la plus proche
+  const phrase = String(((data.meta || {}).widgetText || {})[me] || '').trim();
+  if (phrase) extras.unshift(phrase);
+  return {
+    lists: on('listes') ? openLists(data, live) : [], together: on('jours') ? together(data) : null, quiz: on('question') ? quiz : null,
+    extras, accounts: on('comptes') && iOwe + owesMe > 0, theme: ((data.meta || {}).widget || {})[me], iOwe, owesMe, otherName: o,
+  };
 }
 
 /** Répartit la place : d'abord toutes les listes avec leur nombre, puis leur contenu tant qu'il reste des lignes. */
@@ -219,7 +277,8 @@ function base() {
   g.locations = [0, 0.62, 1];
   g.startPoint = new Point(0, 0);
   g.endPoint = new Point(1, 1);
-  w.backgroundGradient = g;
+  if (picture) w.backgroundImage = picture;
+  else w.backgroundGradient = g;
   w.setPadding(14, 14, 14, 14);
   w.url = APP_URL + '#nous';
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
@@ -238,7 +297,6 @@ function text(stack, str, size, opts = {}) {
 const countLists = n => (n > 1 ? `${n} listes en cours` : '1 liste en cours');
 
 function listLines(stack, s, room, size = 13, gap = 0, fill = true) {
-  if (!s.lists.length) { text(stack, 'Listes vides ✓', size, { bold: true }); return; }
   const { shown, rest } = plan(s.lists, room);
   shown.forEach((l, i) => {
     if (i && gap) stack.addSpacer(gap);
@@ -251,6 +309,10 @@ function listLines(stack, s, room, size = 13, gap = 0, fill = true) {
     if (fill) h.addSpacer(); // sans cet espace, l'iPhone centre le contenu
     for (const it of l.items.slice(0, l.take)) text(stack, `• ${it}`, size - 1, { color: SOFT });
   });
+  // La place qui reste sert à la phrase, aux prochaines dates et aux cœurs de la semaine
+  const left = rest ? 0 : room - shown.reduce((n, l) => n + 1 + l.take, 0);
+  s.extras.slice(0, Math.max(0, left)).forEach((x, i) => { if (gap && (i || shown.length)) stack.addSpacer(gap); text(stack, !fill && s.accounts && [...x].length > 24 ? `${[...x].slice(0, 23).join('').trim()}…` : x, size, { bold: true, min: 0.8 }); });
+  if (!s.lists.length && !s.extras.length && !s.together && !s.quiz && !s.accounts) text(stack, 'Duo 💜', size, { bold: true }); // jamais tout à fait vide
   if (rest) text(stack, `+ ${rest} autre${rest > 1 ? 's' : ''} liste${rest > 1 ? 's' : ''}`, size - 1, { color: SOFT });
 }
 
@@ -268,7 +330,7 @@ function amountBox(stack, label, amount, big) {
 
 /** Ce qu'on doit me rembourser d'abord ; ce que je dois seulement s'il y a quelque chose. */
 function amounts(stack, s, gap) {
-  if (s.owesMe || !s.iOwe) amountBox(stack, s.owesMe ? `${s.otherName} te doit` : 'Comptes à zéro ✓', s.owesMe, true);
+  if (s.owesMe) amountBox(stack, `${s.otherName} te doit`, s.owesMe, true);
   if (s.owesMe && s.iOwe) stack.addSpacer(gap);
   if (s.iOwe) amountBox(stack, `Tu dois à ${s.otherName}`, s.iOwe, !s.owesMe);
 }
@@ -277,36 +339,42 @@ function amounts(stack, s, gap) {
 function small(s) {
   const w = base();
   if (s.together) { text(w, s.together.short, 13, { bold: true, min: 0.7 }); w.addSpacer(2); }
-  text(w, s.quiz.short, 13, { bold: true, min: 0.65 });
-  w.addSpacer(s.together ? 5 : 7);
-  listLines(w, s, s.together ? 3 : 4, 13);
+  if (s.quiz) text(w, s.quiz.short, 13, { bold: true, min: 0.65 });
+  if (s.together || s.quiz) w.addSpacer(s.together && s.quiz ? 5 : 7);
+  listLines(w, s, 3 + (s.together ? 0 : 1) + (s.quiz ? 0 : 1) + (s.accounts ? 0 : 2), 13);
   w.addSpacer();
-  const due = s.owesMe || !s.iOwe;
-  text(w, s.owesMe ? `${s.otherName} te doit` : s.iOwe ? `Tu dois à ${s.otherName}` : 'Comptes à zéro ✓', 11, { min: 0.7 });
-  if (s.owesMe || s.iOwe) text(w, money(due ? s.owesMe : s.iOwe), 20, { bold: true, min: 0.6 });
+  if (!s.accounts) return w;
+  text(w, s.owesMe ? `${s.otherName} te doit` : `Tu dois à ${s.otherName}`, 11, { min: 0.7 });
+  text(w, money(s.owesMe || s.iOwe), 20, { bold: true, min: 0.6 });
   return w;
 }
 
 // MOYEN : les jours ensemble et la question en haut, les listes à gauche, les montants à droite
 function medium(s) {
   const w = base();
-  const q = w.addStack();
-  q.url = APP_URL + '#nous';
-  if (s.together) {
+  const q = s.together || s.quiz ? w.addStack() : null;
+  if (q) q.url = APP_URL + '#nous';
+  if (s.together && !s.quiz) {
+    q.centerAlignContent();
+    text(q, s.together.long, 14, { bold: true, min: 0.75 });
+    q.addSpacer();
+    if (s.together.since) text(q, s.together.since, 11, { color: SOFT, min: 0.7 });
+  } else if (s.together) {
     q.centerAlignContent();
     text(q, s.together.short, 14, { bold: true, min: 0.75 });
     q.addSpacer();
     text(q, s.quiz.short, 12, { bold: true, min: 0.65 });
-  } else {
+  } else if (s.quiz) {
     text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
     q.addSpacer();
   }
-  w.addSpacer(6);
+  if (q) w.addSpacer(6);
   const row = w.addStack();
   const left = row.addStack();
   left.layoutVertically();
-  listLines(left, s, 5, 13, 3, false);
+  listLines(left, s, q ? 5 : 6, 13, 3, false);
   row.addSpacer();
+  if (!s.accounts) { w.addSpacer(); return w; }
   const right = row.addStack();
   right.layoutVertically();
   amounts(right, s, 5);
@@ -327,30 +395,33 @@ function large(s) {
     if (s.together.since) text(t, s.together.since, 11, { color: SOFT, min: 0.7 });
     w.addSpacer(5);
   }
-  const q = w.addStack();
-  q.layoutVertically();
-  q.url = APP_URL + '#nous';
-  q.backgroundColor = tint(0.18);
-  q.cornerRadius = 14;
-  q.setPadding(9, 12, 9, 12);
-  const line = q.addStack();
-  text(line, s.quiz.long, 14, { bold: true, min: 0.7 });
-  line.addSpacer();
-  text(q, s.quiz.sub || '', 12, { color: SOFT, lines: 2 });
-  w.addSpacer(s.together ? 6 : 12);
+  if (s.quiz) {
+    const q = w.addStack();
+    q.layoutVertically();
+    q.url = APP_URL + '#nous';
+    q.backgroundColor = tint(0.18);
+    q.cornerRadius = 14;
+    q.setPadding(9, 12, 9, 12);
+    const line = q.addStack();
+    text(line, s.quiz.long, 14, { bold: true, min: 0.7 });
+    line.addSpacer();
+    text(q, s.quiz.sub || '', 12, { color: SOFT, lines: 2 });
+    w.addSpacer(s.together ? 6 : 12);
+  }
   if (s.lists.length) { text(w, countLists(s.lists.length), 12, { color: SOFT }); w.addSpacer(4); }
-  listLines(w, s, s.together ? 7 : 8, 15, 3);
+  listLines(w, s, 7 + (s.together ? 0 : 1) + (s.quiz ? 0 : 3) + (s.accounts ? 0 : 1), 15, 3);
   w.addSpacer();
   const boxes = w.addStack();
   boxes.bottomAlignContent();
-  amounts(boxes, s, 8);
+  if (s.accounts) amounts(boxes, s, 8);
   boxes.addSpacer();
   const df = new DateFormatter(); df.dateFormat = 'HH:mm';
   text(boxes, df.string(new Date()), 11, { color: SOFT });
   return w;
 }
 
-function build(s, family) {
+async function build(s, family) {
+  await loadPicture(s.theme, family);
   useTheme(s.theme);
   if (family === 'small') return small(s);
   if (family === 'large' || family === 'extraLarge') return large(s);
@@ -394,7 +465,7 @@ async function main() {
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo · version 4';
+      a.title = 'Widget Duo · version 5';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
@@ -408,7 +479,7 @@ async function main() {
   let widget;
   if (!cfg) widget = message('Ouvre l’app Scriptable et lance le script Duo pour le connecter.');
   else {
-    try { widget = build(summary(await load(cfg, false), cfg.me), config.widgetFamily || 'medium'); }
+    try { widget = await build(summary(await load(cfg, false), cfg.me), config.widgetFamily || 'medium'); }
     catch (e) { widget = message(String(e.message || e)); }
   }
   if (config.runsInWidget) Script.setWidget(widget);
@@ -419,9 +490,9 @@ async function main() {
     t.addAction('Petit'); t.addAction('Moyen'); t.addAction('Grand');
     const k = await t.presentSheet();
     const s = summary(await load(cfg, false), cfg.me);
-    if (k === 0) await build(s, 'small').presentSmall();
-    else if (k === 2) await build(s, 'large').presentLarge();
-    else await build(s, 'medium').presentMedium();
+    if (k === 0) await (await build(s, 'small')).presentSmall();
+    else if (k === 2) await (await build(s, 'large')).presentLarge();
+    else await (await build(s, 'medium')).presentMedium();
   } else await widget.presentMedium();
 }
 

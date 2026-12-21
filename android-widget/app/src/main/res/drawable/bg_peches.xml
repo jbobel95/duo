@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="315" android:startColor="#A8285E" android:centerColor="#D94F6B" android:endColor="#EF7F63" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <item>
+        <bitmap android:src="@drawable/motif_peches" android:tileMode="repeat" />
+    </item>
+</layer-list>

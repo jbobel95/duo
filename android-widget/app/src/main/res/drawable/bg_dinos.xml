@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="315" android:startColor="#0D4A3A" android:centerColor="#18735A" android:endColor="#3A9468" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <item>
+        <bitmap android:src="@drawable/motif_dinos" android:tileMode="repeat" />
+    </item>
+</layer-list>
