@@ -587,6 +587,27 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 .dot[data-status="syncing"] { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 .stack { display: flex; flex-direction: column; gap: 10px; }
+.foot.left { margin-top: 8px; padding-left: 4px; text-align: left; }
+.set-head h3 { flex: 1; min-width: 0; }
+.set-page { min-height: min(52vh, 440px); animation: set-in .25s ease-out; }
+.set-page > .group:first-child { margin-top: 12px; }
+@keyframes set-in { from { opacity: 0; transform: translateY(6px); } }
+.nav { width: 100%; min-height: 58px; text-align: left; font-size: 16px; }
+.nav-ico { width: 34px; height: 34px; flex: none; display: grid; place-items: center; font-size: 18px; border-radius: 11px; background: var(--card-2); }
+.nav-l { flex: none; font-weight: 650; }
+.nav-val { flex: 1; min-width: 0; text-align: right; font-size: 14.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .ic { width: 18px; height: 18px; flex: none; color: var(--faint); }
+.nav:active { opacity: .6; }
+.wt-preview { position: relative; height: 128px; padding: 16px; margin-bottom: 14px; border-radius: 24px; color: #fff; display: flex; flex-direction: column; gap: 8px; font-size: 15px; box-shadow: var(--shadow); }
+.wt-preview.light { color: #1b1530; border: 1px solid var(--line-2); }
+.wt-preview em { position: absolute; right: 14px; bottom: 14px; padding: 8px 12px; border-radius: 13px; font-style: normal; background: rgba(255, 255, 255, .2); display: flex; flex-direction: column; }
+.wt-preview.light em { background: rgba(27, 21, 48, .07); }
+.wt-preview em b { font-size: 20px; }
+.wt-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; }
+.wt { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.wt i { width: 54px; height: 54px; border-radius: 17px; border: 1px solid var(--line-2); transition: transform .2s var(--spring); }
+.wt.on { color: var(--text); }
+.wt.on i { box-shadow: 0 0 0 3px var(--sheet, var(--bg)), 0 0 0 5.5px var(--a2); transform: scale(.94); }
 .foot { margin: 16px 0 0; text-align: center; font-size: 12.5px; color: var(--faint); }
 
 .code-box {

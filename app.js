@@ -39,6 +39,7 @@ const P = {
   share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
   github: '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -1048,67 +1049,97 @@ function widgetLink() {
   return `intent://connect?${q}#Intent;scheme=duowidget;package=be.duo.widget;end`;
 }
 let widgetJS = null; // chargé à l'avance : sur iPhone, copier doit se faire tout de suite au toucher
+// Thèmes du widget (mêmes couleurs dans widget-iphone.js et android-widget)
+const WIDGET_THEMES = [
+  { id: 'duo', l: 'Duo', c: ['#7c5cff', '#ff5c8a', '#ffaa6e'] },
+  { id: 'ocean', l: 'Océan', c: ['#1b3fa0', '#1a78c2', '#1a9e9a'] },
+  { id: 'foret', l: 'Forêt', c: ['#0f4d33', '#1f7d55', '#5b9440'] },
+  { id: 'coucher', l: 'Soleil', c: ['#6d1b5c', '#d63f5c', '#e8803a'] },
+  { id: 'rose', l: 'Rose', c: ['#b3175a', '#e2447f', '#ee6c9c'] },
+  { id: 'nuit', l: 'Nuit', c: ['#0c0a18', '#1f1a3a', '#3d3178'] },
+  { id: 'ardoise', l: 'Ardoise', c: ['#1f2937', '#3a475a', '#5f6f86'] },
+  { id: 'clair', l: 'Clair', c: ['#ffffff', '#f8f4ff', '#ece4ff'] },
+];
+const gradOf = t => `linear-gradient(135deg, ${t.c[0]}, ${t.c[1]} 60%, ${t.c[2]})`;
+const widgetTheme = () => WIDGET_THEMES.find(t => t.id === store.data.meta.widget?.[me()]) || WIDGET_THEMES[0];
+
 function openSettings() {
   fetch('widget-iphone.js?' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.text() : null)).then(t => { widgetJS = t; }).catch(() => {});
   const gh = store.synced;
   const theme = localStorage.getItem('duo:theme') || 'auto';
+  const go = (page, ico, label, id, val = '') => `<button type="button" class="row nav" data-go="${page}"><span class="nav-ico">${ico}</span><span class="nav-l">${label}</span><span class="nav-val" id="${id}">${val}</span>${ic('chev')}</button>`;
   const html = `
-    <div class="sheet-head"><h3>Réglages</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <div class="sheet-head set-head"><button class="icon-btn sm" data-back aria-label="Retour aux réglages" hidden>${ic('back')}</button><h3>Réglages</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
 
-    <div class="group"><h4>Vous deux</h4>
-      <div class="group-card">
-        <div class="row"><button class="av-edit" data-avedit="a" aria-label="Changer l'icône">${av('a', 'mid')}</button><input id="nA" value="${esc(store.data.meta.names.a)}" maxlength="20" aria-label="Prénom 1"></div>
-        <div class="row"><button class="av-edit" data-avedit="b" aria-label="Changer l'icône">${av('b', 'mid')}</button><input id="nB" value="${esc(store.data.meta.names.b)}" maxlength="20" aria-label="Prénom 2"></div>
+    <section class="set-page" data-page="home">
+      <div class="group"><div class="group-card">
+        ${go('vous', '💜', 'Vous deux', 'nvVous')}
+        ${gh ? go('notifs', '🔔', 'Notifications', 'nvPush') + go('widget', '🧩', 'Widget', 'nvWidget') : ''}
+      </div></div>
+      <div class="group"><div class="group-card">
+        ${gh ? `<button type="button" class="row nav" data-a="code"><span class="nav-ico">🔗</span><span class="nav-l" id="nvCode"></span><span class="nav-val"></span>${ic('chev')}</button>` : ''}
+        ${go('sync', '☁️', 'Synchronisation', 'nvSync')}
+      </div></div>
+      <div class="group"><h4>Apparence de l'app</h4>
+        ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot" style="margin-top:8px;text-align:left;padding-left:4px">Touche une icône pour la changer ✏️</p>
-      <div class="field-label">Sur ce téléphone, c'est…</div>
-      ${seg('me', [{ v: 'a', l: esc(nameOf('a')) }, { v: 'b', l: esc(nameOf('b')) }], me())}
-    </div>
+      <p class="foot">Duo v1.4 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+    </section>
 
-    <div class="group"><h4>Synchronisation</h4>
-      <div class="group-card">
-        <div class="row"><span class="status-line"><span class="dot" id="stDot"></span><span id="stText"></span></span></div>
-        ${gh ? `<div class="row"><span class="muted">Dépôt</span><span class="mono">${ic('github')} ${esc(store.cfg.repo)}</span></div>
-        <div class="row"><span class="muted">Requêtes GitHub</span><span class="mono" id="rateText">—</span></div>` : ''}
+    <section class="set-page" data-page="vous" hidden>
+      <div class="group"><h4>Prénoms et icônes</h4>
+        <div class="group-card">
+          <div class="row"><button class="av-edit" data-avedit="a" aria-label="Changer l'icône">${av('a', 'mid')}</button><input id="nA" value="${esc(store.data.meta.names.a)}" maxlength="20" aria-label="Prénom 1"></div>
+          <div class="row"><button class="av-edit" data-avedit="b" aria-label="Changer l'icône">${av('b', 'mid')}</button><input id="nB" value="${esc(store.data.meta.names.b)}" maxlength="20" aria-label="Prénom 2"></div>
+        </div>
+        <p class="foot left">Touche une icône pour la changer ✏️</p>
       </div>
-      <div class="stack" style="margin-top:12px">
-        ${gh ? `
-          <button class="btn ghost block" data-a="sync">${ic('sync')} Synchroniser maintenant</button>
-          <button class="btn ghost block" data-a="code">${ic('share')} Code pour ${esc(nameOf(other(me())))}</button>
-          <button class="btn ghost block" data-a="token">Changer le jeton GitHub</button>`
-        : `<button class="btn primary block" data-a="connect">${ic('github')} Connecter GitHub</button>`}
+      <div class="group"><h4>Sur ce téléphone, c'est…</h4>
+        ${seg('me', [{ v: 'a', l: esc(nameOf('a')) }, { v: 'b', l: esc(nameOf('b')) }], me())}
       </div>
-    </div>
+    </section>
 
-    ${gh ? `<div class="group"><h4>Notifications</h4>
-      <div class="group-card">
+    ${gh ? `<section class="set-page" data-page="notifs" hidden>
+      <div class="group"><div class="group-card">
         <div class="row"><span class="status-line"><span class="dot" id="pushDot"></span><span id="pushText">…</span></span></div>
         <div class="row"><span class="muted" id="pushOther"></span></div>
       </div>
-      <div class="stack" style="margin-top:12px" id="pushBtns"></div>
-    </div>` : ''}
+      <div class="stack" style="margin-top:12px" id="pushBtns"></div></div>
+    </section>
 
-    ${gh ? `<div class="group"><h4>Widget sur l'écran d'accueil</h4>
+    <section class="set-page" data-page="widget" hidden>
+      <div class="group"><h4>Thème de ton widget</h4>
+        <div class="wt-preview" id="wtPreview" aria-hidden="true"></div>
+        <div class="wt-grid" id="wtGrid">${WIDGET_THEMES.map(t => `<button type="button" class="wt" data-wt="${t.id}"><i style="background:${gradOf(t)}"></i><span>${t.l}</span></button>`).join('')}</div>
+        <p class="foot left">Le widget change de couleur à sa prochaine actualisation.</p>
+      </div>
+      <div class="group"><h4>Installation</h4>
       ${isAndroid() ? `<div class="group-card steps">
         <div class="row"><b class="step">1</b><span>Télécharge, ouvre le fichier, puis <b>Installer</b>.</span><a class="btn primary sm" href="${WIDGET_APK}" download>Installer</a></div>
         <div class="row"><b class="step">2</b><span>Reviens ici et relie-le à Duo.</span><button class="btn primary sm" data-a="widget-connect">Connecter</button></div>
-        <div class="row"><b class="step">3</b><span>Touche <b>Ajouter à l'écran d'accueil</b>. C'est tout !</span></div>
+        <div class="row"><b class="step">3</b><span>Touche <b>Ajouter à l'écran d'accueil</b>, puis <b>Autoriser les mises à jour</b>. C'est tout !</span></div>
       </div>
       <p class="foot" style="margin-top:8px;text-align:left;padding-left:4px">Android demande une fois d'autoriser Chrome : accepte. Si le Samsung refuse : Paramètres → Sécurité et confidentialité → « Blocage automatique », coupe-le, installe, puis réactive-le.</p>`
       : `<div class="group-card"><div class="row"><span class="muted" style="line-height:1.5">
         <b>iPhone</b> : installe l'app gratuite <b>Scriptable</b>, copie le script ci-dessous, colle-le dans un nouveau script Scriptable, lance-le une fois, puis ajoute un widget Scriptable (petit, moyen ou grand). Ensuite il se met à jour tout seul.<br>
         <b>Samsung</b> : ouvre ces réglages sur le Samsung, l'installation se fait en 3 étapes.</span></div></div>
       <div class="stack" style="margin-top:12px"><button class="btn ghost block" data-a="widget">${ic('copy')} Copier le script du widget iPhone</button></div>`}
-    </div>` : ''}
+      </div>
+    </section>` : ''}
 
-    <div class="group"><h4>Apparence</h4>
-      ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
-    </div>
-
-    <div class="group">
-      <button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button>
-      <p class="foot">Duo v1.3 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
-    </div>`;
+    <section class="set-page" data-page="sync" hidden>
+      <div class="group"><div class="group-card">
+        <div class="row"><span class="status-line"><span class="dot" id="stDot"></span><span id="stText"></span></span></div>
+        ${gh ? `<div class="row"><span class="muted">Dépôt</span><span class="mono">${ic('github')} ${esc(store.cfg.repo)}</span></div>
+        <div class="row"><span class="muted">Requêtes GitHub</span><span class="mono" id="rateText">—</span></div>` : ''}
+      </div>
+      <div class="stack" style="margin-top:12px">
+        ${gh ? `<button class="btn ghost block" data-a="sync">${ic('sync')} Synchroniser maintenant</button>
+          <button class="btn ghost block" data-a="token">Changer le jeton GitHub</button>`
+        : `<button class="btn primary block" data-a="connect">${ic('github')} Connecter GitHub</button>`}
+      </div></div>
+      <div class="group"><button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button></div>
+    </section>`;
 
   let off;
   openSheet(html, {
@@ -1119,11 +1150,31 @@ function openSettings() {
         $('#stDot', sheet).dataset.status = s;
         $('#stText', sheet).textContent = s === 'error' ? store.error || STATUS.error
           : s === 'ok' ? `Synchronisé ${timeAgo(store.lastSync)}` : STATUS[s];
+        $('#nvSync', sheet).textContent = s === 'error' ? 'Problème' : STATUS[s];
+        $('#nvVous', sheet).textContent = `${nameOf('a')} et ${nameOf('b')}`;
+        if (gh) {
+          const t = widgetTheme();
+          $('#nvWidget', sheet).textContent = t.l;
+          $('#nvCode', sheet).textContent = `Code pour ${nameOf(other(me()))}`;
+          $$('.wt', sheet).forEach(b => { b.classList.toggle('on', b.dataset.wt === t.id); b.setAttribute('aria-pressed', b.dataset.wt === t.id); });
+          const c = store.get('dates', 'couple'), on = c && !c.deleted && c.date;
+          const days = on ? Math.max(0, Math.round((Date.parse(todayISO()) - Date.parse(c.date)) / 864e5)) : 365;
+          const p = $('#wtPreview', sheet);
+          p.style.background = gradOf(t);
+          p.classList.toggle('light', t.id === 'clair');
+          p.innerHTML = `<b>💜 ${days.toLocaleString('fr-BE')} jour${days > 1 ? 's' : ''}</b><span>🛒 <b>Courses</b> 4</span><em><small>${esc(nameOf(other(me())))} te doit</small><b>24,50 €</b></em>`;
+        }
         const r = store.rate, rt = $('#rateText', sheet);
         if (rt && r) rt.textContent = `${r.remaining.toLocaleString('fr-BE')} / ${r.limit.toLocaleString('fr-BE')} restantes`;
       };
       paint();
       off = store.on(paint);
+      const show = page => {
+        $$('.set-page', sheet).forEach(p => { p.hidden = p.dataset.page !== page; });
+        $('[data-back]', sheet).hidden = page === 'home';
+        $('.set-head h3', sheet).textContent = { home: 'Réglages', vous: 'Vous deux', notifs: 'Notifications', widget: 'Widget', sync: 'Synchronisation' }[page];
+        sheet.scrollTop = 0;
+      };
       const paintPush = async () => {
         if (!$('#pushText', sheet)) return;
         const o = other(me());
@@ -1140,6 +1191,7 @@ function openSettings() {
         }
         $('#pushDot', sheet).dataset.status = state === 'on' ? 'ok' : state === 'denied' ? 'error' : '';
         $('#pushText', sheet).textContent = text;
+        $('#nvPush', sheet).textContent = state === 'on' ? 'Activées' : state === 'denied' ? 'Bloquées' : 'Désactivées';
         $('#pushBtns', sheet).innerHTML = !pushSupported() || state === 'denied' ? ''
           : state === 'on'
             ? `<button class="btn ghost block" data-a="push-test">🔔 Tester l'affichage</button><button class="btn ghost block" data-a="push-off">Désactiver sur ce téléphone</button>`
@@ -1150,12 +1202,17 @@ function openSettings() {
       $('#nA', sheet).addEventListener('change', saveNames);
       $('#nB', sheet).addEventListener('change', saveNames);
       bindSegs(sheet, (name, v) => {
-        if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); refreshPush(); }
+        if (name === 'me') { store.saveCfg({ ...store.cfg, me: v }); renderAll(); refreshPush(); paint(); paintPush(); }
         if (name === 'theme') { localStorage.setItem('duo:theme', v); document.documentElement.dataset.theme = v; }
       });
       sheet.addEventListener('click', async e => {
         const ae = e.target.closest('[data-avedit]');
         if (ae) { close(); openAvatarPicker(ae.dataset.avedit); return; }
+        const to = e.target.closest('[data-go]');
+        if (to) { haptic(5); show(to.dataset.go); return; }
+        if (e.target.closest('[data-back]')) { haptic(5); show('home'); return; }
+        const wt = e.target.closest('[data-wt]');
+        if (wt) { haptic(5); store.setMeta({ widget: { ...store.data.meta.widget, [me()]: wt.dataset.wt } }); paint(); return; }
         const a = e.target.closest('[data-a]')?.dataset.a;
         if (!a) return;
         if (a === 'sync') store.sync();

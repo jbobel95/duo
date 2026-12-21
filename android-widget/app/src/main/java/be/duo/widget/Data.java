@@ -32,7 +32,9 @@ final class Data {
     }
 
     final List<Liste> lists = new ArrayList<>();
-    String quiz = "", quizShort = "", quizSub = "";
+    String quiz = "", quizShort = "", quizMini = "", quizSub = "";
+    String together = "", togetherShort = "", since = ""; // vides tant que la date n'est pas choisie
+    String theme = ""; // choisi dans Duo → Réglages → Widget
     long iOwe, owesMe; // en centimes
     String other = "";
 
@@ -126,6 +128,9 @@ final class Data {
         d.other = name(data, me.equals("a") ? "b" : "a");
         d.lists.addAll(lists(data));
         d.question(data, me);
+        d.couple(data);
+        JSONObject meta = data.optJSONObject("meta"), themes = meta == null ? null : meta.optJSONObject("widget");
+        if (themes != null) d.theme = themes.optString(me);
         for (JSONObject x : live(data, "expenses")) {
             String split = x.optString("split");
             boolean settled = !x.isNull("settled") && !x.optString("settled").isEmpty();
@@ -210,19 +215,39 @@ final class Data {
         if (theirs != null && mine == null) {
             quiz = "👀 " + other + " a répondu à la question du jour";
             quizShort = "👀 " + other + " a répondu !";
+            quizMini = "👀 À toi !";
             quizSub = "Réponds pour voir sa réponse";
         } else if (theirs != null) {
             quiz = "💬 Vos deux réponses sont dévoilées";
             quizShort = "💬 Réponses dévoilées";
+            quizMini = "💬 Dévoilé";
             quizSub = theirs.optString("q");
         } else if (mine != null) {
             quiz = "⏳ " + other + " n'a pas encore répondu";
             quizShort = "⏳ " + other + " doit répondre";
+            quizMini = "⏳ En attente";
             quizSub = mine.optString("q");
         } else {
             quiz = "❓ La question du jour t'attend";
             quizShort = "❓ Question du jour";
+            quizMini = "❓ Question";
             quizSub = "Réponds en premier";
+        }
+    }
+
+    /** « 💜 1 234 jours ensemble », comme dans l'onglet Nous. */
+    private void couple(JSONObject data) {
+        JSONObject dates = data.optJSONObject("dates"), o = dates == null ? null : dates.optJSONObject("couple");
+        if (o == null || o.optBoolean("deleted")) return;
+        try {
+            java.time.LocalDate from = java.time.LocalDate.parse(o.optString("date")), now = java.time.LocalDate.now();
+            long n = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(from, now));
+            togetherShort = "💜 " + NumberFormat.getIntegerInstance(new Locale("fr", "BE")).format(n) + (n > 1 ? " jours" : " jour");
+            together = togetherShort + " ensemble";
+            long months = Math.max(0, java.time.temporal.ChronoUnit.MONTHS.between(from, now)), y = months / 12, m = months % 12;
+            since = (y > 0 ? y + (y > 1 ? " ans" : " an") : "") + (y > 0 && m > 0 ? " et " : "") + (m > 0 ? m + " mois" : "");
+        } catch (java.time.DateTimeException e) {
+            // date illisible : on n'affiche rien
         }
     }
 

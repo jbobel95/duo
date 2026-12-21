@@ -6,8 +6,27 @@ const APP_URL = 'https://jbobel95.github.io/duo/';
 const KEY = 'duo-widget';
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.cacheDirectory(), 'duo-widget-cache.json');
-const PURPLE = new Color('#7c5cff'), PINK = new Color('#ff5c8a'), PEACH = new Color('#ffaa6e');
-const WHITE = Color.white(), SOFT = new Color('#ffffff', 0.78);
+// Thèmes : à choisir dans Duo → Réglages → Widget (mêmes couleurs dans app.js et dans l'app Android)
+const THEMES = {
+  duo: ['#7c5cff', '#ff5c8a', '#ffaa6e'],
+  ocean: ['#1b3fa0', '#1a78c2', '#1a9e9a'],
+  foret: ['#0f4d33', '#1f7d55', '#5b9440'],
+  coucher: ['#6d1b5c', '#d63f5c', '#e8803a'],
+  rose: ['#b3175a', '#e2447f', '#ee6c9c'],
+  nuit: ['#0c0a18', '#1f1a3a', '#3d3178'],
+  ardoise: ['#1f2937', '#3a475a', '#5f6f86'],
+  clair: ['#ffffff', '#f8f4ff', '#ece4ff'],
+};
+let colors = THEMES.duo, ink = '#ffffff', WHITE = new Color(ink), SOFT = new Color(ink, 0.78);
+function useTheme(id) {
+  const light = id === 'clair';
+  colors = THEMES[id] || THEMES.duo;
+  ink = light ? '#1b1530' : '#ffffff';
+  WHITE = new Color(ink);
+  SOFT = new Color(ink, light ? 0.62 : 0.78);
+}
+/** Fond léger des encadrés */
+const tint = a => new Color(ink, ink === '#ffffff' ? a : a / 3);
 const eur = new Intl.NumberFormat('fr-BE', { style: 'currency', currency: 'EUR' });
 const money = c => eur.format((c || 0) / 100);
 
@@ -93,6 +112,18 @@ function openLists(data, live) {
   })).filter(l => l.items.length);
 }
 
+/** « 💜 1 234 jours ensemble », comme dans l'onglet Nous ; rien tant que la date n'est pas choisie. */
+function together(data) {
+  const c = (data.dates || {}).couple;
+  if (!c || c.deleted || !c.date) return null;
+  const num = iso => { const [y, m, d] = iso.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+  const n = Math.max(0, num(today()) - num(c.date));
+  const [y1, m1, d1] = c.date.split('-').map(Number), [y2, m2, d2] = today().split('-').map(Number);
+  const months = Math.max(0, (y2 - y1) * 12 + m2 - m1 - (d2 < d1 ? 1 : 0)), y = Math.floor(months / 12), m = months % 12;
+  const short = `💜 ${new Intl.NumberFormat('fr-BE').format(n)} jour${n > 1 ? 's' : ''}`;
+  return { short, long: `${short} ensemble`, since: [y && `${y} an${y > 1 ? 's' : ''}`, m && `${m} mois`].filter(Boolean).join(' et ') };
+}
+
 function summary(data, me) {
   const live = o => Object.values(o || {}).filter(r => !r.deleted);
   const names = (data.meta && data.meta.names) || { a: '?', b: '?' };
@@ -107,7 +138,7 @@ function summary(data, me) {
     : theirs ? { short: '💬 Réponses dévoilées', long: '💬 Vos deux réponses sont dévoilées', sub: theirs.q }
     : mine ? { short: `⏳ ${o} doit répondre`, long: `⏳ ${o} n'a pas encore répondu`, sub: mine.q }
     : { short: '❓ Question du jour', long: "❓ La question du jour t'attend", sub: 'Réponds en premier' };
-  return { lists: openLists(data, live), quiz, iOwe, owesMe, otherName: o };
+  return { lists: openLists(data, live), together: together(data), theme: ((data.meta || {}).widget || {})[me], quiz, iOwe, owesMe, otherName: o };
 }
 
 /** Répartit la place : d'abord toutes les listes avec leur nombre, puis leur contenu tant qu'il reste des lignes. */
@@ -128,7 +159,7 @@ function plan(lists, room) {
 function base() {
   const w = new ListWidget();
   const g = new LinearGradient();
-  g.colors = [PURPLE, PINK, PEACH];
+  g.colors = colors.map(c => new Color(c));
   g.locations = [0, 0.62, 1];
   g.startPoint = new Point(0, 0);
   g.endPoint = new Point(1, 1);
@@ -170,7 +201,7 @@ function listLines(stack, s, room, size = 13, gap = 0, fill = true) {
 function amountBox(stack, label, amount, big) {
   const b = stack.addStack();
   b.layoutVertically();
-  b.backgroundColor = new Color('#ffffff', big ? 0.24 : 0.14);
+  b.backgroundColor = tint(big ? 0.24 : 0.14);
   b.cornerRadius = 12;
   b.setPadding(6, 10, 6, 10);
   b.url = APP_URL + '#depenses';
@@ -186,12 +217,13 @@ function amounts(stack, s, gap) {
   if (s.iOwe) amountBox(stack, `Tu dois à ${s.otherName}`, s.iOwe, !s.owesMe);
 }
 
-// PETIT : la question du jour, les listes avec leur nombre, et le montant
+// PETIT : les jours ensemble, la question du jour, les listes avec leur nombre, et le montant
 function small(s) {
   const w = base();
+  if (s.together) { text(w, s.together.short, 13, { bold: true, min: 0.7 }); w.addSpacer(2); }
   text(w, s.quiz.short, 13, { bold: true, min: 0.65 });
-  w.addSpacer(7);
-  listLines(w, s, 4, 13);
+  w.addSpacer(s.together ? 5 : 7);
+  listLines(w, s, s.together ? 3 : 4, 13);
   w.addSpacer();
   const due = s.owesMe || !s.iOwe;
   text(w, s.owesMe ? `${s.otherName} te doit` : s.iOwe ? `Tu dois à ${s.otherName}` : 'Comptes à zéro ✓', 11, { min: 0.7 });
@@ -199,13 +231,20 @@ function small(s) {
   return w;
 }
 
-// MOYEN : la question en haut, les listes à gauche, les montants à droite
+// MOYEN : les jours ensemble et la question en haut, les listes à gauche, les montants à droite
 function medium(s) {
   const w = base();
   const q = w.addStack();
   q.url = APP_URL + '#nous';
-  text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
-  q.addSpacer();
+  if (s.together) {
+    q.centerAlignContent();
+    text(q, s.together.short, 14, { bold: true, min: 0.75 });
+    q.addSpacer();
+    text(q, s.quiz.short, 12, { bold: true, min: 0.65 });
+  } else {
+    text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
+    q.addSpacer();
+  }
   w.addSpacer(8);
   const row = w.addStack();
   const left = row.addStack();
@@ -219,23 +258,32 @@ function medium(s) {
   return w;
 }
 
-// GRAND : la question avec son texte, toutes les listes et leur contenu, les montants
+// GRAND : les jours ensemble, la question avec son texte, toutes les listes et leur contenu, les montants
 function large(s) {
   const w = base();
   w.setPadding(16, 16, 16, 16);
+  if (s.together) {
+    const t = w.addStack();
+    t.url = APP_URL + '#nous';
+    t.centerAlignContent();
+    text(t, s.together.long, 16, { bold: true, min: 0.7 });
+    t.addSpacer();
+    if (s.together.since) text(t, s.together.since, 11, { color: SOFT, min: 0.7 });
+    w.addSpacer(5);
+  }
   const q = w.addStack();
   q.layoutVertically();
   q.url = APP_URL + '#nous';
-  q.backgroundColor = new Color('#ffffff', 0.18);
+  q.backgroundColor = tint(0.18);
   q.cornerRadius = 14;
   q.setPadding(9, 12, 9, 12);
   const line = q.addStack();
   text(line, s.quiz.long, 14, { bold: true, min: 0.7 });
   line.addSpacer();
   text(q, s.quiz.sub || '', 12, { color: SOFT, lines: 2 });
-  w.addSpacer(12);
+  w.addSpacer(s.together ? 6 : 12);
   if (s.lists.length) { text(w, countLists(s.lists.length), 12, { color: SOFT }); w.addSpacer(4); }
-  listLines(w, s, 8, 15, 3);
+  listLines(w, s, s.together ? 7 : 8, 15, 3);
   w.addSpacer();
   const boxes = w.addStack();
   boxes.bottomAlignContent();
@@ -247,6 +295,7 @@ function large(s) {
 }
 
 function build(s, family) {
+  useTheme(s.theme);
   if (family === 'small') return small(s);
   if (family === 'large' || family === 'extraLarge') return large(s);
   return medium(s);
@@ -287,7 +336,7 @@ async function main() {
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo · version 2';
+      a.title = 'Widget Duo · version 3';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
@@ -312,9 +361,9 @@ async function main() {
     t.addAction('Petit'); t.addAction('Moyen'); t.addAction('Grand');
     const k = await t.presentSheet();
     const s = summary(await load(cfg, false), cfg.me);
-    if (k === 0) await small(s).presentSmall();
-    else if (k === 2) await large(s).presentLarge();
-    else await medium(s).presentMedium();
+    if (k === 0) await build(s, 'small').presentSmall();
+    else if (k === 2) await build(s, 'large').presentLarge();
+    else await build(s, 'medium').presentMedium();
   } else await widget.presentMedium();
 }
 

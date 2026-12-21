@@ -85,22 +85,46 @@ public class DuoWidget extends AppWidgetProvider {
             return v;
         }
         Data d = Data.summary(data, cfg.me);
-        boolean small = w < 230, large = !small && h >= 230;
+        boolean small = w < 230, large = !small && h >= 250, us = !d.together.isEmpty();
         RemoteViews v = new RemoteViews(c.getPackageName(),
                 small ? R.layout.widget_small : large ? R.layout.widget_large : R.layout.widget_medium);
 
-        v.setTextViewText(R.id.quiz, small ? d.quizShort : d.quiz);
+        // Thème : le « clair » demande un texte foncé
+        boolean light = d.theme.equals("clair");
+        int ink = light ? 0xFF1B1530 : 0xFFFFFFFF, soft = light ? 0xA61B1530 : 0xD9FFFFFF;
+        v.setInt(android.R.id.background, "setBackgroundResource", background(d.theme));
+        v.setInt(R.id.refresh, "setColorFilter", ink);
+        for (int id : new int[]{R.id.together, R.id.quiz, R.id.label_due, R.id.amount_due}) v.setTextColor(id, ink);
+        if (!small) {
+            for (int id : new int[]{R.id.label_owe, R.id.amount_owe}) v.setTextColor(id, ink);
+            for (int id : new int[]{R.id.box_due, R.id.box_owe}) v.setInt(id, "setBackgroundResource", light ? R.drawable.box_clair : R.drawable.box);
+            v.setTextColor(R.id.status, soft);
+        }
+        if (large) for (int id : new int[]{R.id.since, R.id.quiz_sub, R.id.count}) v.setTextColor(id, soft);
+
+        v.setViewVisibility(large ? R.id.us : R.id.together, us ? View.VISIBLE : View.GONE);
+        v.setTextViewText(R.id.together, large ? d.together : d.togetherShort);
+        if (large) v.setTextViewText(R.id.since, d.since);
+        // Moyen : les jours et la question partagent la même ligne
+        v.setTextViewText(R.id.quiz, small ? d.quizShort : large || !us ? d.quiz : w < 310 ? d.quizMini : d.quizShort);
         // Place restante pour les listes : une ligne fait 18 dp
-        int n = d.lists.size(), room = Math.max(0, (h - (small ? 97 : large ? 200 : 80)) / 18), shown = d.plan(room);
+        int n = d.lists.size(), room = Math.max(0, (h - (small ? (us ? 114 : 97) : large ? (us ? 224 : 200) : 80)) / 18);
         v.removeAllViews(R.id.rows);
+        if (Updater.waiting(c)) {
+            RemoteViews up = row(c, R.layout.widget_list, "⬆ Mise à jour : touche ici", ink);
+            up.setOnClickPendingIntent(R.id.row, PendingIntent.getActivity(c, 7, new Intent(c, MainActivity.class), FLAGS));
+            v.addView(R.id.rows, up);
+            room = Math.max(0, room - 1);
+        }
+        int shown = d.plan(room);
         for (Data.Liste l : d.lists.subList(0, shown)) {
-            RemoteViews head = row(c, R.layout.widget_list, l.title + "  " + l.items.size());
+            RemoteViews head = row(c, R.layout.widget_list, l.title + "  " + l.items.size(), ink);
             head.setOnClickPendingIntent(R.id.row, open(c, l.link, 5));
             v.addView(R.id.rows, head);
-            for (int k = 0; k < l.take; k++) v.addView(R.id.rows, row(c, R.layout.widget_row, l.items.get(k)));
+            for (int k = 0; k < l.take; k++) v.addView(R.id.rows, row(c, R.layout.widget_row, l.items.get(k), soft));
         }
-        if (n == 0) v.addView(R.id.rows, row(c, R.layout.widget_list, "Listes vides ✓"));
-        else if (n > shown && room > 0) v.addView(R.id.rows, row(c, R.layout.widget_row, "+ " + (n - shown) + (n - shown > 1 ? " autres listes" : " autre liste")));
+        if (n == 0) v.addView(R.id.rows, row(c, R.layout.widget_list, "Listes vides ✓", ink));
+        else if (n > shown && room > 0) v.addView(R.id.rows, row(c, R.layout.widget_row, "+ " + (n - shown) + (n - shown > 1 ? " autres listes" : " autre liste"), soft));
 
         PendingIntent depenses = open(c, "#depenses", 3);
         v.setOnClickPendingIntent(android.R.id.background, open(c, "#nous", 2));
@@ -133,9 +157,24 @@ public class DuoWidget extends AppWidgetProvider {
         return v;
     }
 
-    private static RemoteViews row(Context c, int layout, String s) {
+    /** Mêmes thèmes que dans Duo ; un nom inconnu garde les couleurs d'origine. */
+    private static int background(String theme) {
+        switch (theme) {
+            case "ocean": return R.drawable.bg_ocean;
+            case "foret": return R.drawable.bg_foret;
+            case "coucher": return R.drawable.bg_coucher;
+            case "rose": return R.drawable.bg_rose;
+            case "nuit": return R.drawable.bg_nuit;
+            case "ardoise": return R.drawable.bg_ardoise;
+            case "clair": return R.drawable.bg_clair;
+            default: return R.drawable.bg;
+        }
+    }
+
+    private static RemoteViews row(Context c, int layout, String s, int color) {
         RemoteViews r = new RemoteViews(c.getPackageName(), layout);
         r.setTextViewText(R.id.row, s);
+        r.setTextColor(R.id.row, color);
         return r;
     }
 

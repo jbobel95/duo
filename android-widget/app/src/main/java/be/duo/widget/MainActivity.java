@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -21,7 +22,9 @@ import org.json.JSONObject;
  * duowidget://connect?c=DUO-…&me=b : rien à copier. Ensuite, un bouton pose le widget.
  */
 public class MainActivity extends Activity {
+    static volatile boolean visible;
     private LinearLayout box;
+    private boolean atHome;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -41,6 +44,19 @@ public class MainActivity extends Activity {
         connect(i);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        visible = true;
+        if (atHome) home(); // au retour des paramètres d'autorisation
+    }
+
+    @Override
+    protected void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
     private void show() {
         if (Config.load(this) == null) welcome(null);
         else home();
@@ -51,6 +67,7 @@ public class MainActivity extends Activity {
         Uri u = i == null ? null : i.getData();
         if (u == null || !"duowidget".equals(u.getScheme())) return false;
         String code = u.getQueryParameter("c"), me = u.getQueryParameter("me");
+        atHome = false;
         i.setData(null); // ne pas garder l'accès dans l'historique des tâches
         box.removeAllViews();
         text("Connexion…", 28);
@@ -73,6 +90,7 @@ public class MainActivity extends Activity {
     }
 
     private void welcome(String error) {
+        atHome = false;
         box.removeAllViews();
         text("Encore une étape", 28);
         if (error != null) text("⚠ " + error, 16);
@@ -81,8 +99,10 @@ public class MainActivity extends Activity {
     }
 
     private void home() {
+        atHome = true;
         box.removeAllViews();
         text("C'est connecté ✓", 28);
+        if (Updater.waiting(this)) button("⬆ Mettre à jour le widget", v -> update());
         FrameLayout f = new FrameLayout(this);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
         p.setMargins(0, dp(16), 0, dp(20));
@@ -95,6 +115,36 @@ public class MainActivity extends Activity {
             text("Appui long sur l'écran d'accueil → Widgets → Duo Widget.", 16);
         }
         text("Pour changer sa taille : appui long sur le widget.", 15);
+        if (Updater.allowed(this)) text("Mises à jour automatiques activées ✓", 15);
+        else {
+            text("Dernière étape : pour ne plus jamais réinstaller le widget, touche ce bouton puis active « Autoriser cette source ».", 16);
+            button("Autoriser les mises à jour", v -> allow());
+        }
+    }
+
+    private void allow() {
+        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+    }
+
+    private void update() {
+        if (!Updater.allowed(this)) {
+            allow();
+            return;
+        }
+        box.removeAllViews();
+        atHome = false;
+        text("Mise à jour…", 28);
+        new Thread(() -> {
+            try {
+                Updater.install(this, Updater.latest());
+                runOnUiThread(() -> atHome = true); // si on annule la demande d'Android, on revient à l'accueil
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    home();
+                    text("⚠ Mise à jour impossible : réessaie plus tard.", 16);
+                });
+            }
+        }).start();
     }
 
     private void text(String s, int size) {

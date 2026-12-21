@@ -53,6 +53,7 @@ public class RefreshJob extends JobService {
                 if (id == SAFETY) schedule(c);
                 else next(c, id == FAST_A ? FAST_B : FAST_A);
             }
+            Updater.auto(c); // en dernier : une mise à jour redémarre l'app
             jobFinished(params, false);
         }).start();
         return true;

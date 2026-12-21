@@ -33,7 +33,7 @@ Ensuite, créer un **jeton fine-grained** : <https://github.com/settings/persona
 
 - *Repository access* : **Only select repositories** → `duo-data`
 - *Permissions* : **Contents → Read and write** (Metadata en lecture est ajouté automatiquement)
-- *Expiration* : la plus longue possible. Quand le jeton expire, il suffit d'en recoller un nouveau dans Réglages → « Changer le jeton GitHub ».
+- *Expiration* : la plus longue possible. Quand le jeton expire, il suffit d'en recoller un nouveau dans Réglages → Synchronisation → « Changer le jeton GitHub ».
 
 ## Installer sur les téléphones
 
@@ -77,10 +77,12 @@ Si l'abonnement d'un téléphone expire, l'app le recrée toute seule à la proc
 
 ## Widgets
 
-Question du jour, listes en cours (avec leur contenu s'il y a la place) et montants à rembourser.
+Jours ensemble, question du jour, listes en cours (avec leur contenu s'il y a la place) et montants à rembourser.
+
+Thèmes : Réglages → Widget, chacun le sien (`meta.widget` dans les données). Les couleurs sont à tenir identiques dans `app.js`, `widget-iphone.js` et `android-widget/`.
 
 - **iPhone** : `widget-iphone.js`, à coller une fois dans Scriptable ; il se met ensuite à jour tout seul depuis le site.
-- **Samsung** : app compagnon `android-widget/`, à réinstaller quand elle change.
+- **Samsung** : app compagnon `android-widget/`. Une fois « Autoriser les mises à jour » activé, elle se met à jour seule depuis les Releases (Android 12 ou plus récent) ; sinon le widget affiche « Mise à jour : touche ici ».
 
 ## Publier une nouvelle version
 
