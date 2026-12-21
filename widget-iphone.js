@@ -97,6 +97,7 @@ async function load(cfg, force) {
     Authorization: `Bearer ${cfg.token}`,
     Accept: 'application/vnd.github.raw+json',
     'X-GitHub-Api-Version': '2022-11-28',
+    'Cache-Control': 'no-cache', // l'iPhone garderait sinon la réponse 1 minute en mémoire
   };
   if (cache && cache.etag && !force) r.headers['If-None-Match'] = cache.etag;
   try {
@@ -131,15 +132,18 @@ async function sendHeart(cfg, type = 'coeur') {
   const DEV = KEY + '-id';
   if (!Keychain.contains(DEV)) Keychain.set(DEV, 'w' + UUID.string().slice(0, 8).toLowerCase());
   const dev = Keychain.get(DEV), id = `${cfg.me}|${type}|${dev}`;
+  // Lecture toujours fraîche : GitHub autorise l'iPhone à garder la réponse 1 minute, et une version périmée
+  // ferait refuser l'envoi (le fichier a changé entre-temps, par exemple pendant un jeu).
   const call = async body => {
-    const r = new Request(`https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}`);
+    const r = new Request(`https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}` + (body ? '' : `?t=${Date.now()}`));
     r.timeoutInterval = 12;
-    r.headers = { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' };
+    r.headers = { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' };
     if (body) { r.method = 'PUT'; r.body = JSON.stringify(body); }
     const t = await r.loadString();
     return { st: r.response.statusCode, t };
   };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    if (attempt) await new Promise(ok => Timer.schedule(400 + 500 * attempt, false, ok)); // l'autre écrit : on laisse passer
     const got = await call();
     if (got.st !== 200) throw new Error(`GitHub a répondu ${got.st}.`);
     const file = JSON.parse(got.t);
@@ -470,12 +474,12 @@ const word = String(args.shortcutParameter || (args.plainTexts || [])[0] || '').
 const fromShortcut = SENDS.find(s => s.words.includes(word) || s.id === word) || null;
 async function main() {
   let cfg = readCfg();
-  if (fromShortcut) { Script.setShortcutOutput(await shortcutHeart(cfg, fromShortcut)); return; }
+  if (fromShortcut) { Script.setShortcutOutput(await shortcutHeart(cfg, fromShortcut)); await selfUpdate(); return; } // les raccourcis aussi gardent le script à jour
   if (word && !config.runsInWidget) { Script.setShortcutOutput(`« ${word} » inconnu : écris coeur, nez, fesses, prout ou discret.`); return; }
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo · version 6';
+      a.title = 'Widget Duo · version 7';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
