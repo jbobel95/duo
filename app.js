@@ -992,7 +992,7 @@ function widgetLink() {
 }
 let widgetJS = null; // chargé à l'avance : sur iPhone, copier doit se faire tout de suite au toucher
 function openSettings() {
-  if (!widgetJS) fetch('widget-iphone.js', { cache: 'no-store' }).then(r => (r.ok ? r.text() : null)).then(t => { widgetJS = t; }).catch(() => {});
+  fetch('widget-iphone.js?' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.text() : null)).then(t => { widgetJS = t; }).catch(() => {});
   const gh = store.synced;
   const theme = localStorage.getItem('duo:theme') || 'auto';
   const html = `

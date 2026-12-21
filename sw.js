@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v14';
+const CACHE = 'duo-v15';
 const SHELL = [
   './',
   './index.html',
@@ -37,6 +37,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/widget-iphone.js')) return; // toujours la dernière version, jamais la copie gardée
 
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);

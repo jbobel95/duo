@@ -150,7 +150,7 @@ function text(stack, str, size, opts = {}) {
 
 const countLists = n => (n > 1 ? `${n} listes en cours` : '1 liste en cours');
 
-function listLines(stack, s, room, size = 13, gap = 0) {
+function listLines(stack, s, room, size = 13, gap = 0, fill = true) {
   if (!s.lists.length) { text(stack, 'Listes vides ✓', size, { bold: true }); return; }
   const { shown, rest } = plan(s.lists, room);
   shown.forEach((l, i) => {
@@ -161,6 +161,7 @@ function listLines(stack, s, room, size = 13, gap = 0) {
     text(h, l.title, size, { bold: true });
     h.addSpacer(6);
     text(h, String(l.items.length), size, { bold: true, color: SOFT });
+    if (fill) h.addSpacer(); // sans cet espace, l'iPhone centre le contenu
     for (const it of l.items.slice(0, l.take)) text(stack, `• ${it}`, size - 1, { color: SOFT });
   });
   if (rest) text(stack, `+ ${rest} autre${rest > 1 ? 's' : ''} liste${rest > 1 ? 's' : ''}`, size - 1, { color: SOFT });
@@ -204,11 +205,12 @@ function medium(s) {
   const q = w.addStack();
   q.url = APP_URL + '#nous';
   text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
+  q.addSpacer();
   w.addSpacer(8);
   const row = w.addStack();
   const left = row.addStack();
   left.layoutVertically();
-  listLines(left, s, 5, 13, 3);
+  listLines(left, s, 5, 13, 3, false);
   row.addSpacer();
   const right = row.addStack();
   right.layoutVertically();
@@ -285,7 +287,7 @@ async function main() {
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo';
+      a.title = 'Widget Duo · version 2';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
