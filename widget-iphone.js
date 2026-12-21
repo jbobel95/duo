@@ -88,8 +88,64 @@ async function load(cfg, force) {
   }
 }
 
+// ---------- envoyer un cœur ----------
+// Pas de bouton dans le widget : un raccourci Apple lance ce script avec le paramètre « coeur », sans rien ouvrir.
+
+/** Ajoute un cœur au compteur de ce widget (« a|coeur|w… »), que Duo additionne à ceux des téléphones. */
+async function sendHeart(cfg) {
+  const DEV = KEY + '-id';
+  if (!Keychain.contains(DEV)) Keychain.set(DEV, 'w' + UUID.string().slice(0, 8).toLowerCase());
+  const dev = Keychain.get(DEV), id = `${cfg.me}|coeur|${dev}`;
+  const call = async body => {
+    const r = new Request(`https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}`);
+    r.timeoutInterval = 12;
+    r.headers = { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' };
+    if (body) { r.method = 'PUT'; r.body = JSON.stringify(body); }
+    const t = await r.loadString();
+    return { st: r.response.statusCode, t };
+  };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const got = await call();
+    if (got.st !== 200) throw new Error(`GitHub a répondu ${got.st}.`);
+    const file = JSON.parse(got.t);
+    const data = JSON.parse(Data.fromBase64String(file.content.replace(/\s/g, '')).toRawString());
+    if (!data.meta || !data.items) throw new Error('Données inattendues.'); // on n'écrit jamais sur un fichier douteux
+    const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // lundi
+    const wk = iso(d), old = (data.pokes || {})[id] || {}, now = Date.now();
+    data.pokes = data.pokes || {};
+    data.pokes[id] = {
+      ...old, id, who: cfg.me, type: 'coeur', dev, total: (old.total || 0) + 1, wk, wn: (old.wk === wk ? old.wn || 0 : 0) + 1,
+      deleted: false, createdAt: old.createdAt || now, updatedAt: Math.max(now, (old.updatedAt || 0) + 1), eb: cfg.me,
+    };
+    const name = ((data.meta.names || {})[cfg.me]) || 'Duo';
+    const put = await call({
+      message: `Duo : mise à jour (${name}) [notif]`,
+      content: Data.fromString(JSON.stringify(data, null, 1)).toBase64String(),
+      sha: file.sha,
+    });
+    if (put.st === 409 || put.st === 422) continue; // l'autre a écrit entre-temps : on relit
+    if (put.st !== 200 && put.st !== 201) throw new Error(`GitHub a répondu ${put.st}.`);
+    fm.writeString(CACHE, JSON.stringify({ etag: null, data, at: now }));
+    return data;
+  }
+  throw new Error('Envoi impossible pour le moment, réessaie.');
+}
+
+/** Depuis l'app Raccourcis (action « Exécuter le script », paramètre « coeur ») : tout se passe sans rien ouvrir. */
+async function shortcutHeart(cfg) {
+  if (!cfg) return 'Lance d’abord le script Duo dans Scriptable pour le connecter.';
+  try {
+    const data = await sendHeart(cfg);
+    return `💜 Cœur envoyé à ${((data.meta.names || {})[cfg.me === 'a' ? 'b' : 'a']) || 'ta moitié'}`;
+  } catch (e) {
+    return `Le cœur n'est pas parti : ${e.message || e}`;
+  }
+}
+
 function today() {
-  const d = new Date();
+  return iso(new Date());
+}
+function iso(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
@@ -245,7 +301,7 @@ function medium(s) {
     text(q, s.quiz.long, 14, { bold: true, min: 0.75 });
     q.addSpacer();
   }
-  w.addSpacer(8);
+  w.addSpacer(6);
   const row = w.addStack();
   const left = row.addStack();
   left.layoutVertically();
@@ -331,12 +387,14 @@ async function selfUpdate() {
 }
 
 // ---------- lancement ----------
+const fromShortcut = /^c(œ|oe)ur$/i.test(String(args.shortcutParameter || (args.plainTexts || [])[0] || '').trim());
 async function main() {
   let cfg = readCfg();
+  if (fromShortcut) { Script.setShortcutOutput(await shortcutHeart(cfg)); return; }
   if (!config.runsInWidget) {
     if (cfg) {
       const a = new Alert();
-      a.title = 'Widget Duo · version 3';
+      a.title = 'Widget Duo · version 4';
       a.addAction('Aperçu');
       a.addAction('Reconfigurer (autre code ou autre personne)');
       a.addCancelAction('Fermer');
@@ -368,5 +426,5 @@ async function main() {
 }
 
 await main();
-await selfUpdate();
+if (!fromShortcut) await selfUpdate();
 Script.complete();
