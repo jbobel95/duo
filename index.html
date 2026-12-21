@@ -24,18 +24,11 @@
 <body>
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <defs>
-      <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#7c5cff"/><stop offset=".6" stop-color="#ff5c8a"/><stop offset="1" stop-color="#ffaa6e"/>
-      </linearGradient>
-    </defs>
-  </svg>
-
   <div id="app" class="app" hidden>
     <header class="topbar">
       <div class="topbar-text">
         <p class="eyebrow" id="eyebrow"></p>
+        <button type="button" class="list-back" id="listBack" hidden></button>
         <h1 id="pageTitle">Courses</h1>
       </div>
       <div class="topbar-actions">
@@ -48,23 +41,22 @@
 
     <main>
       <section class="view" id="view-courses" data-view="courses">
-        <div class="hero hero-courses" id="coursesHero">
-          <div class="ring">
-            <svg viewBox="0 0 64 64"><circle class="ring-bg" cx="32" cy="32" r="26"/><circle class="ring-fg" id="ringFg" cx="32" cy="32" r="26"/></svg>
-            <span id="ringPct">—</span>
-          </div>
-          <div class="hero-text">
-            <div class="hero-big"><span id="todoCount">0</span><small id="todoWord"> article</small></div>
-            <div class="hero-sub" id="coursesSub"></div>
-          </div>
+        <div class="bubbles" id="listHome"></div>
+        <div id="listDetail" hidden>
+        <div class="list-meta">
+          <span id="coursesSub"></span>
+          <span class="lm-bar" aria-hidden="true"><i id="coursesBar"></i></span>
+          <button class="icon-btn sm list-more" id="listMore" aria-label="Modifier cette liste"></button>
         </div>
 
         <form class="add-card" id="addForm" autocomplete="off">
           <input id="addInput" type="text" placeholder="Ajouter… (ex. 2 avocats)" enterkeyhint="done" maxlength="60" autocapitalize="sentences">
           <button class="add-btn" type="submit" aria-label="Ajouter"></button>
         </form>
+        <div class="who-row" id="whoRow" hidden></div>
         <div class="chips" id="suggest"></div>
         <div id="coursesList"></div>
+        </div>
       </section>
 
       <section class="view" id="view-depenses" data-view="depenses" hidden>
@@ -76,7 +68,7 @@
 
     <nav class="tabbar" data-active="courses">
       <span class="tab-glider"></span>
-      <button class="tab active" data-tab="courses"><i data-ic="cart"></i><span>Courses</span><b class="badge" id="badgeCourses"></b></button>
+      <button class="tab active" data-tab="courses"><i data-ic="list"></i><span>Listes</span><b class="badge" id="badgeCourses"></b></button>
       <button class="tab" data-tab="depenses"><i data-ic="wallet"></i><span>Dépenses</span></button>
     </nav>
   </div>

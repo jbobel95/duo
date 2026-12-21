@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v9';
+const CACHE = 'duo-v10';
 const SHELL = [
   './',
   './index.html',
@@ -20,7 +20,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -80,7 +80,7 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of wins) {
-      c.postMessage({ type: 'open', tab });
+      c.postMessage({ type: 'open', tab, url });
       if ('focus' in c) return c.focus();
     }
     return self.clients.openWindow(url);

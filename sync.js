@@ -12,13 +12,16 @@ const LS_DIRTY = 'duo:dirty';
 const LS_NOTIF = 'duo:notif';
 const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
 const API = 'https://api.github.com';
-const COLS = ['items', 'expenses', 'subs']; // subs = abonnements aux notifications (un par téléphone)
+// items = articles de la liste « Courses » ; tasks = éléments de toutes les autres listes (champ `list`) ;
+// lists = listes créées ou personnalisées ; subs = abonnements aux notifications (un par téléphone)
+const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks'];
+const SILENT = ['subs', 'lists']; // ne déclenchent pas de notification chez l'autre
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 export function emptyData() {
-  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {} };
+  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {}, lists: {}, tasks: {} };
 }
 
 function readJSON(key) {
@@ -141,6 +144,7 @@ class Store {
     this.queue = Promise.resolve();
     this.pushTimer = null;
     this.notifyPending = localStorage.getItem(LS_NOTIF) === '1'; // un ajout mérite une notification chez l'autre
+    this.rev = 0; // +1 à chaque changement local : repère ce qui est modifié pendant un envoi
     this.lastActivity = Date.now(); // dernier changement (ici ou chez l'autre) : règle le rythme des vérifications
     this.rate = null; // { remaining, limit, reset } d'après les en-têtes GitHub
     this.pausedUntil = 0; // limite GitHub atteinte : on attend la remise à zéro
@@ -176,7 +180,7 @@ class Store {
   upsert(col, rec) {
     const now = Date.now();
     const prev = this.data[col][rec.id];
-    if (col !== 'subs' && (!prev || prev.deleted)) this.notifyPending = true;
+    if (!SILENT.includes(col) && (!prev || prev.deleted)) this.notifyPending = true;
     this.data[col][rec.id] = { ...prev, ...rec, deleted: false, createdAt: prev?.createdAt ?? rec.createdAt ?? now, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }
@@ -198,7 +202,7 @@ class Store {
   }
   restore(col, recs) {
     const now = Date.now();
-    if (col !== 'subs') this.notifyPending = true;
+    if (!SILENT.includes(col)) this.notifyPending = true;
     for (const r of [].concat(recs)) this.data[col][r.id] = { ...r, deleted: false, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }
@@ -208,6 +212,7 @@ class Store {
   }
   changed() {
     this.dirty = true;
+    this.rev++;
     this.lastActivity = Date.now();
     this.persist();
     this.emit('data');
@@ -306,9 +311,13 @@ class Store {
     for (let attempt = 0; attempt < 4; attempt++) {
       prune(this.data);
       const who = this.data.meta.names?.[this.cfg.me] || 'Duo';
+      // Un article ajouté pendant l'envoi doit rester « à envoyer » et garder sa notification
+      const rev = this.rev, notif = this.notifyPending;
+      this.notifyPending = false;
+      const failed = () => { this.notifyPending ||= notif; };
       const body = {
         // « [notif] » : la tâche GitHub ne se lance que pour ces commits (économise les minutes gratuites)
-        message: `Duo : mise à jour (${who})${this.notifyPending ? ' [notif]' : ''}`,
+        message: `Duo : mise à jour (${who})${notif ? ' [notif]' : ''}`,
         content: toB64(JSON.stringify(this.data, null, 1)),
       };
       if (this.sha) body.sha = this.sha;
@@ -319,15 +328,15 @@ class Store {
           headers: { ...ghHeaders(this.cfg.token), 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-      } catch { throw offlineError(); }
+      } catch { failed(); throw offlineError(); }
       this.readRate(res);
+      if (!res.ok) failed();
       if (this.rateLimited(res)) throw new Error('Limite GitHub atteinte, nouvel essai plus tard.');
       if (res.ok) {
         const j = await res.json();
         this.sha = j.content.sha;
         this.etag = null;
-        this.dirty = false;
-        this.notifyPending = false;
+        this.dirty = this.rev !== rev;
         this.persist();
         return;
       }

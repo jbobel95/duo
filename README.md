@@ -2,8 +2,9 @@
 
 Web app installable (PWA) pour iPhone et Samsung :
 
+- **Listes** : une page d'accueil avec une bulle par liste. On crée autant de listes que l'on veut, de trois types : *Courses* (quantités, panier), *À faire* (« pour qui » : moi, l'autre ou nous deux) et *Autre* (simple liste).
 - **Courses** : liste partagée, quantités (« 2 avocats », « café x3 »), cocher d'un geste, glisser vers la gauche pour supprimer, « Annuler », suggestions des articles déjà achetés.
-- **Dépenses** : un sélecteur « Moi / Piline » affiche la carte de la personne choisie, avec ce qu'elle doit à l'autre (pas de compensation entre les deux). On coche les dettes payées puis « Valider le paiement ». Option « dépense partagée » (÷ 2). Historique des paiements, annulable.
+- **Dépenses** : un sélecteur « Moi / Piline » affiche la carte de la personne choisie, avec ce qu'elle doit à l'autre (pas de compensation entre les deux). On coche les dettes payées puis « Valider le paiement ». Le montant noté est toujours dû en entier. Historique des paiements, annulable.
 - **Suggestions** : les articles déjà achetés sont proposés ; le × d'une suggestion la masque pour toujours.
 - **Synchro** : les données sont dans un fichier `data.json` d'un **dépôt GitHub privé**. Chaque téléphone garde une copie locale, donc l'app marche aussi hors ligne. Les changements partent dès que le réseau revient. Quand l'app est ouverte, elle vérifie toutes les 15 s s'il y a du nouveau et affiche « 🔔 Piline a ajouté : Lait ».
 - Thème clair / sombre / auto, animations, vibrations légères (Android).
@@ -58,6 +59,20 @@ python -m http.server 5173
 
 Puis ouvrir <http://localhost:5173>. Le service worker met les fichiers en cache : après une modification, recharger deux fois, ou vider le cache du site.
 
-## Prochaine étape possible
+## Notifications
 
-Vraies notifications push (app fermée), via une GitHub Action déclenchée à chaque commit sur `duo-data`. C'est possible sur iPhone (iOS 16.4 ou plus, app installée) et sur Android.
+Le dépôt privé `duo-data` contient les tâches GitHub qui envoient les notifications :
+
+- `notify.yml` + `notify.mjs` : à chaque ajout (commit marqué `[notif]`) ;
+- `maj.yml` + `maj.mjs` : « Nouvelle version de Duo », à lancer après chaque publication.
+
+Si l'abonnement d'un téléphone expire, l'app le recrée toute seule à la prochaine ouverture.
+
+## Publier une nouvelle version
+
+1. Augmenter `CACHE` dans `sw.js` (ex. `duo-v11`), puis pousser sur `main`.
+2. Prévenir les deux téléphones (la tâche attend que la version soit en ligne) :
+
+```powershell
+gh workflow run maj.yml -R jbobel95/duo-data -f version=duo-v11 -f texte="Ce qui change."
+```

@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/row" style="@style/Small" android:layout_height="18dp" android:textSize="13sp" />

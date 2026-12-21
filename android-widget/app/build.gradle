@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'be.duo.widget'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'be.duo.widget'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('VERSION_CODE') ?: '1').toInteger())
+        versionName "1.${System.getenv('VERSION_CODE') ?: '0'}"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        // La clé vient des secrets GitHub, jamais du dépôt
+        if (System.getenv('KEYSTORE_FILE')) {
+            duo {
+                storeFile file(System.getenv('KEYSTORE_FILE'))
+                storeType 'PKCS12'
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'duo'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    lint { abortOnError false } // les remarques s'affichent sans bloquer la fabrication
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('KEYSTORE_FILE')) signingConfig signingConfigs.duo
+        }
+    }
+}

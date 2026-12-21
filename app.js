@@ -23,6 +23,8 @@ const timeAgo = t => {
 };
 
 const P = {
+  list: '<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 6l1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5M3.5 18l1.3 1.3 2.5-2.5"/>',
+  more: '<circle cx="5.5" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18.5" cy="12" r=".9"/>',
   cart: '<path d="M3 4h2l2.3 10.6a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 1.9-1.5L20.5 8H6.1"/><circle cx="10" cy="20" r="1.2"/><circle cx="17" cy="20" r="1.2"/>',
   wallet: '<path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2.5"/><path d="M3 6a2 2 0 0 0 2 2h14a2 2 0 0 1 2 2v2.5h-4a2 2 0 0 0 0 4h4"/>',
   sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -324,6 +326,7 @@ async function currentSub() {
 function saveSub(sub) {
   const j = sub.toJSON();
   const id = deviceId();
+  localStorage.setItem('duo:pushOn', '1');
   const prev = store.get('subs', id);
   if (prev && !prev.deleted && prev.endpoint === j.endpoint && prev.who === me()) return;
   store.upsert('subs', { id, who: me(), endpoint: j.endpoint, keys: j.keys, device: deviceLabel() });
@@ -335,27 +338,38 @@ async function enablePush() {
   if (!store.synced) throw new Error('Les notifications ont besoin de la synchronisation GitHub.');
   const perm = await Notification.requestPermission(); // doit rester le premier « await » (geste de l'utilisateur)
   if (perm !== 'granted') throw new Error('Notifications refusées. Autorise-les dans les réglages du téléphone → Notifications → Duo.');
-  const reg = await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
-  saveSub(sub);
+  localStorage.removeItem('duo:pushOff');
+  saveSub(await freshSub(await navigator.serviceWorker.ready));
 }
+/** Abonnement valable : en recrée un s'il a disparu ou si Google/Apple l'a déclaré expiré (retiré de `subs`). */
+async function freshSub(reg) {
+  let sub = await reg.pushManager.getSubscription();
+  const known = store.get('subs', deviceId());
+  if (sub && known?.deleted && known.endpoint === sub.endpoint) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(VAPID_PUBLIC) });
+}
+// Ce téléphone recevait les notifications, mais l'autorisation a été retirée (Android le fait parfois tout seul)
+const pushWanted = () => !localStorage.getItem('duo:pushOff') && (!!localStorage.getItem('duo:pushOn') || !!store.get('subs', deviceId()));
 async function disablePush() {
+  localStorage.setItem('duo:pushOff', '1'); // choix volontaire : ne pas réabonner tout seul
   const sub = await currentSub();
   await sub?.unsubscribe().catch(() => {});
   if (store.get('subs', deviceId())) store.remove('subs', deviceId());
 }
 async function refreshPush() {
-  if (!pushSupported() || Notification.permission !== 'granted' || !store.synced) return;
-  const sub = await currentSub().catch(() => null);
-  if (sub) saveSub(sub);
+  if (!pushSupported() || Notification.permission !== 'granted' || !store.synced || localStorage.getItem('duo:pushOff')) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    // Jamais abonné ici : on attend que la personne active elle-même les notifications
+    if (reg && (pushWanted() || await reg.pushManager.getSubscription())) saveSub(await freshSub(reg));
+  } catch (e) { console.warn('[duo] réabonnement aux notifications :', e); }
 }
 async function testNotification() {
   const reg = await navigator.serviceWorker.ready;
   await reg.showNotification('🔔 Duo', { body: 'Les notifications marchent sur ce téléphone !', icon: './icons/icon-192.png', badge: './icons/badge-96.png', tag: 'duo-test' });
 }
 function pushCardHTML() {
-  if (!store.synced || !pushSupported() || Notification.permission !== 'default' || localStorage.getItem('duo:hidePush')) return '';
+  if (!store.synced || !pushSupported() || Notification.permission !== 'default' || (localStorage.getItem('duo:hidePush') && !pushWanted())) return '';
   return `<div class="install-card"><span class="install-ic">🔔</span><div><b>Notifications</b><br>Sois prévenu·e quand ${esc(nameOf(other(me())))} ajoute un article ou une dette.</div>
     <button class="btn primary sm" data-push-on>Activer</button><button class="icon-btn sm" data-dismiss-push aria-label="Masquer">${ic('close')}</button></div>`;
 }
@@ -385,8 +399,11 @@ const syncState = () => (store.synced ? store.status : 'local');
 function renderHeader() {
   const h = new Date().getHours();
   const hello = h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Hello' : 'Bonsoir';
+  const L = tab === 'courses' ? activeList() : null;
+  $('#eyebrow').hidden = !!L;
+  $('#listBack').hidden = !L;
   $('#eyebrow').textContent = `${hello} ${nameOf(me())} 👋`;
-  $('#pageTitle').textContent = tab === 'courses' ? 'Courses' : 'Dépenses';
+  $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : L ? L.name : 'Nos listes';
   const s = syncState();
   const btn = $('#syncBtn');
   btn.dataset.status = s;
@@ -408,10 +425,70 @@ function setTab(t, animate = true) {
   window.scrollTo({ top: 0 });
 }
 
-/* ================================================================ courses */
+/* ================================================================ listes */
+// Trois types de listes, et autant de listes que l'on veut par type. « Courses » et « À faire » existent d'origine :
+// un enregistrement de `lists` avec le même id les personnalise (nom, icône) ou les masque (hidden).
+// Les articles de la liste « Courses » d'origine vivent dans `items` (lus aussi par le widget), le reste dans `tasks`.
+const BASE_LISTS = [
+  { id: 'courses', name: 'Courses', emoji: '🛒', kind: 'shop' },
+  { id: 'todo', name: 'À faire', emoji: '✅', kind: 'todo' },
+];
+const LIST_TYPES = [
+  { v: 'shop', emoji: '🛒', l: 'Courses', d: 'Quantités et panier', ph: 'Nom (ex. Delhaize, Ikea…)' },
+  { v: 'todo', emoji: '✅', l: 'À faire', d: 'Avec « pour qui »', ph: 'Nom (ex. Maison, Ce week-end…)' },
+  { v: 'free', emoji: '✨', l: 'Autre', d: 'Simple liste', ph: 'Nom (ex. Films, Valise…)' },
+];
+const LIST_EMOJIS = ['🛒', '✅', '✨', '🏠', '✈️', '🎁', '🎬', '🍽️', '🎉', '💊', '🐾', '🌱', '🔧', '📚', '💡', '💜'];
+const KINDS = {
+  shop: {
+    word: ['article', 'articles'], todo: 'à acheter', done: () => 'dans le panier', head: 'Dans le panier', clear: 'Vider le panier', cleared: 'Panier vidé',
+    all: 'Tout est dans le panier', em: '🧺', none: 'Rien à acheter', ph: 'Ajouter… (ex. 2 avocats)', hint: 'Ajoute un article ci-dessus.',
+  },
+  todo: {
+    word: ['tâche', 'tâches'], todo: 'à faire', done: n => (n > 1 ? 'faites' : 'faite'), head: 'Fait', clear: 'Effacer', cleared: 'Tâches effacées',
+    all: 'Tout est fait', em: '☀️', none: 'Rien à faire', ph: 'Ajouter une tâche…', hint: 'Ajoute une tâche ci-dessus.',
+  },
+  free: {
+    word: ['élément', 'éléments'], todo: 'à cocher', done: n => (n > 1 ? 'cochés' : 'coché'), head: 'Cochés', clear: 'Effacer', cleared: 'Éléments effacés',
+    all: 'Tout est coché', em: '📝', none: 'Liste vide', ph: 'Ajouter…', hint: 'Ajoute un premier élément ci-dessus.',
+  },
+};
+const colOf = id => (id === 'courses' ? 'items' : 'tasks');
+const kindRank = k => LIST_TYPES.findIndex(t => t.v === k);
+const allLists = () => {
+  const base = BASE_LISTS.map(b => ({ ...b, ...(store.get('lists', b.id) || {}), kind: b.kind }));
+  const mine = store.list('lists').filter(l => !BASE_LISTS.some(b => b.id === l.id))
+    .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)).map(l => ({ ...l, kind: KINDS[l.kind] ? l.kind : 'free' }));
+  return [...base, ...mine].filter(l => !l.hidden).sort((x, y) => kindRank(x.kind) - kindRank(y.kind)); // regroupées par type
+};
+const listById = id => allLists().find(l => l.id === id);
+const entriesOf = id => (id === 'courses' ? store.list('items') : store.list('tasks').filter(t => t.list === id));
+
+let curList = null; // liste ouverte ; null = page d'accueil avec les bulles
+let addFor = 'ab'; // tâche ajoutée pour : 'a', 'b' ou 'ab' (nous deux)
+const activeList = () => (curList && listById(curList)) || null;
+
 const seenItems = new Set();
 let firstCourses = true;
 let suppressClick = false;
+
+/** Affiche une liste, ou les bulles si id = null. */
+function showList(id, animate = true) {
+  curList = id;
+  firstCourses = true; // pas d'animation « nouvel article » quand on change de liste
+  $('#addInput').value = '';
+  renderHeader();
+  renderCourses();
+  window.scrollTo({ top: 0 });
+  if (animate) { const v = $(activeList() ? '#listDetail' : '#listHome'); v.classList.remove('view-in'); void v.offsetWidth; v.classList.add('view-in'); }
+}
+// L'ouverture d'une liste s'ajoute à l'historique : le bouton « retour » du téléphone ramène aux bulles.
+function openList(id, animate = true) {
+  if (!listById(id)) return;
+  if (history.state?.list) history.replaceState({ list: id }, ''); else history.pushState({ list: id }, '');
+  showList(id, animate);
+}
+function goHome() { if (history.state?.list) history.back(); else showList(null); }
 
 function parseItem(text) {
   let t = text.trim().replace(/\s+/g, ' ');
@@ -422,62 +499,91 @@ function parseItem(text) {
 }
 
 function addItem(text) {
-  const { name, qty } = parseItem(text);
+  const L = activeList();
+  if (!L) return;
+  const col = colOf(L.id);
+  // Les quantités (« 2 avocats ») n'ont de sens que pour les courses
+  const { name, qty } = L.kind === 'shop' ? parseItem(text) : { name: cap(text.trim().replace(/\s+/g, ' ')), qty: 1 };
   if (!name) return;
-  const existing = store.list('items').find(i => !i.done && i.name.toLowerCase() === name.toLowerCase());
-  if (existing) {
-    store.upsert('items', { id: existing.id, qty: (existing.qty || 1) + qty });
+  const existing = entriesOf(L.id).find(i => !i.done && i.name.toLowerCase() === name.toLowerCase());
+  if (existing && L.kind === 'shop') {
+    store.upsert(col, { id: existing.id, qty: (existing.qty || 1) + qty });
     toast(`${name} : quantité ×${(existing.qty || 1) + qty}`);
+  } else if (existing) {
+    toast(`« ${name} » est déjà dans la liste`);
   } else {
-    store.upsert('items', { id: uid(), name, qty, done: false, by: me() });
+    const rec = { id: uid(), name, done: false, by: me() };
+    if (L.kind === 'shop') rec.qty = qty;
+    if (L.id !== 'courses') rec.list = L.id;
+    if (L.kind === 'todo') rec.for = addFor;
+    store.upsert(col, rec);
   }
   haptic(6);
 }
 
+function renderHome() {
+  const bubbles = allLists().map(l => {
+    const K = KINDS[l.kind], items = entriesOf(l.id);
+    const todo = items.filter(i => !i.done).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const pct = items.length ? Math.round((1 - todo.length / items.length) * 100) : 0;
+    const peek = todo.length ? todo.slice(0, 3).map(i => i.name).join(', ') : items.length ? `${K.all} 🎉` : K.none;
+    return `<button type="button" class="bubble bb-${l.kind}" data-list="${esc(l.id)}" aria-label="${esc(l.name)}, ${todo.length} ${K.word[todo.length > 1 ? 1 : 0]} ${K.todo}">
+      <span class="bb-top"><span class="bb-ico">${esc(l.emoji)}</span>${todo.length ? `<b class="bb-count">${todo.length}</b>` : ''}</span>
+      <span class="bb-name">${esc(l.name)}</span>
+      <span class="bb-peek">${esc(peek)}</span>
+      <span class="bb-bar"><i style="width:${pct}%"></i></span>
+    </button>`;
+  }).join('');
+  $('#listHome').innerHTML = bubbles + `<button type="button" class="bubble bb-new" data-newlist><span class="bb-plus">${ic('plus')}</span><span class="bb-name">Nouvelle liste</span></button>`;
+}
+
+const forWho = t => (t.for === 'a' || t.for === 'b' ? av(t.for) : `<span class="av-duo">${av('a')}${av('b')}</span>`);
+const forLabel = f => (f === 'a' || f === 'b' ? `Pour ${nameOf(f)}` : 'Pour nous deux');
+
 function renderCourses() {
-  const items = store.list('items');
+  const L = activeList();
+  $('#badgeCourses').textContent = allLists().reduce((n, l) => n + entriesOf(l.id).filter(i => !i.done).length, 0) || '';
+  $('#listHome').hidden = !!L;
+  $('#listDetail').hidden = !L;
+  if (!L) return renderHome();
+  const K = KINDS[L.kind];
+  const items = entriesOf(L.id);
   const todo = items.filter(i => !i.done).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const done = items.filter(i => i.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   const total = items.length;
   const pct = total ? done.length / total : 0;
 
-  // Héros
-  const C = 2 * Math.PI * 26;
-  const fg = $('#ringFg');
-  fg.style.strokeDasharray = C;
-  fg.style.strokeDashoffset = C * (1 - pct);
-  $('#ringPct').textContent = total ? `${Math.round(pct * 100)}%` : '—';
-  $('#todoCount').textContent = todo.length;
-  $('#todoWord').textContent = todo.length > 1 ? ' articles' : ' article';
-  $('#coursesSub').textContent = !total ? 'La liste est vide' : !todo.length ? 'Tout est dans le panier 🎉'
-    : done.length ? `à acheter · ${done.length} dans le panier` : 'à acheter';
-  $('#badgeCourses').textContent = todo.length || '';
+  // Avancement, en une ligne discrète
+  $('#coursesSub').textContent = !total ? '' : !todo.length ? `${K.all} 🎉`
+    : `${todo.length} ${K.todo}${done.length ? ` · ${done.length} ${K.done(done.length)}` : ''}`;
+  $('.lm-bar').hidden = !total;
+  $('#coursesBar').style.width = `${pct * 100}%`;
+  $('#addInput').placeholder = K.ph;
 
   const row = it => {
     const isNew = !seenItems.has(it.id) && !firstCourses;
     seenItems.add(it.id);
-    const by = it.by || 'a';
     return `<li class="item ${it.done ? 'done' : ''} ${isNew ? 'enter' : ''}" data-id="${esc(it.id)}">
       <div class="swipe-bg">${ic('trash')}</div>
       <div class="item-body">
         <span class="check">${ic('check')}</span>
         <span class="item-name">${esc(it.name)}</span>
         ${it.qty > 1 ? `<span class="qty">×${it.qty}</span>` : ''}
-        ${av(by)}
+        ${L.kind === 'todo' ? `<button type="button" class="for-btn" data-for aria-label="${esc(forLabel(it.for))}, modifier">${forWho(it)}</button>` : av(it.by || 'a')}
       </div></li>`;
   };
 
   let html = '';
   if (!total) {
-    html = `<div class="empty"><span class="em">🧺</span><h3>Rien à acheter</h3><p>Ajoute un article ci-dessus.<br>Il apparaîtra aussi chez ${esc(nameOf(other(me())))}.</p></div>`;
+    html = `<div class="empty"><span class="em">${K.em}</span><h3>${K.none}</h3><p>${K.hint}<br>Ce sera visible aussi chez ${esc(nameOf(other(me())))}.</p></div>`;
   } else {
     if (todo.length) html += `<ul class="list">${todo.map(row).join('')}</ul>`;
-    else html += `<div class="all-done"><span>🎉</span> Tout est dans le panier !</div>`;
+    else html += `<div class="all-done"><span>🎉</span> ${K.all} !</div>`;
     if (done.length) {
-      html += `<div class="section-head"><h2>Dans le panier <span>${done.length}</span></h2><button class="text-btn" data-act="clear-done">Vider le panier</button></div>
+      html += `<div class="section-head"><h2>${K.head} <span>${done.length}</span></h2><button class="text-btn" data-act="clear-done">${K.clear}</button></div>
         <ul class="list list-done">${done.map(row).join('')}</ul>`;
     }
-    html += `<p class="tip">Touche pour cocher · glisse vers la gauche pour supprimer</p>`;
+    html += `<p class="tip">Touche pour cocher · glisse vers la gauche pour supprimer${L.kind === 'todo' ? '<br>Touche les avatars pour modifier la tâche' : ''}</p>`;
   }
   $('#coursesList').innerHTML = html;
   firstCourses = false;
@@ -485,13 +591,22 @@ function renderCourses() {
 }
 
 function renderSuggest() {
-  const box = $('#suggest');
+  const box = $('#suggest'), who = $('#whoRow');
   const input = $('#addInput');
-  if (document.activeElement !== input) { box.innerHTML = ''; return; }
+  const L = activeList();
+  if (!L) return;
+  const focused = document.activeElement === input;
+  who.hidden = !(focused && L.kind === 'todo');
+  if (!who.hidden) {
+    who.innerHTML = ['ab', me(), other(me())].map(f =>
+      `<button type="button" class="who-chip ${f === addFor ? 'on' : ''}" data-who="${f}">${forWho({ for: f })}${f === 'ab' ? 'Nous deux' : f === me() ? 'Moi' : esc(nameOf(f))}</button>`).join('');
+  }
+  if (!focused) { box.innerHTML = ''; return; }
   const q = input.value.trim().toLowerCase();
-  const inList = new Set(store.list('items').filter(i => !i.done).map(i => i.name.toLowerCase()));
+  const inList = new Set(entriesOf(L.id).filter(i => !i.done).map(i => i.name.toLowerCase()));
   const hidden = new Set(store.data.meta.hiddenSugg || []);
-  const all = Object.values(store.data.items).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const all = Object.values(store.data[colOf(L.id)]).filter(i => L.id === 'courses' || i.list === L.id)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const names = new Set(), out = [];
   for (const it of all) {
     const n = it.name.toLowerCase();
@@ -505,18 +620,113 @@ function renderSuggest() {
 }
 
 function toggleItem(li) {
-  const it = store.get('items', li.dataset.id);
+  const col = colOf(curList);
+  const it = store.get(col, li.dataset.id);
   if (!it) return;
   haptic(it.done ? 5 : [6, 30, 6]);
   li.classList.add(it.done ? 'unchecking' : 'checking');
-  setTimeout(() => store.upsert('items', { id: it.id, done: !it.done, doneAt: Date.now() }), 320);
+  setTimeout(() => store.upsert(col, { id: it.id, done: !it.done, doneAt: Date.now() }), 320);
 }
 
 function deleteItem(id) {
-  const rec = store.get('items', id);
+  const col = colOf(curList);
+  const rec = store.get(col, id);
   if (!rec) return;
-  store.remove('items', id);
-  toast(`« ${rec.name} » supprimé`, { action: 'Annuler', onAction: () => store.restore('items', rec) });
+  store.remove(col, id);
+  toast(`« ${rec.name} » supprimé`, { action: 'Annuler', onAction: () => store.restore(col, rec) });
+}
+
+/** Modifier une tâche : texte et « pour qui ». */
+function openTaskSheet(t) {
+  let f = t.for === 'a' || t.for === 'b' ? t.for : 'ab';
+  openSheet(`
+    <div class="sheet-head"><h3>Modifier la tâche</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    <input class="field" id="tName" maxlength="60" aria-label="Tâche" value="${esc(t.name)}">
+    <div class="field-label">Pour qui ?</div>
+    ${seg('for', [{ v: 'ab', l: 'Nous deux' }, { v: me(), l: 'Moi' }, { v: other(me()), l: esc(nameOf(other(me()))) }], f)}
+    <div class="sheet-actions">
+      <button class="btn ghost danger" data-del aria-label="Supprimer">${ic('trash')}</button>
+      <button class="btn primary" data-save>Enregistrer</button>
+    </div>`, {
+    onMount(sheet, close) {
+      bindSegs(sheet, (_, v) => { f = v; });
+      $('[data-save]', sheet).addEventListener('click', () => {
+        const name = $('#tName', sheet).value.trim();
+        if (!name) { shake($('#tName', sheet)); return; }
+        store.upsert('tasks', { id: t.id, name: cap(name), for: f });
+        close();
+      });
+      $('[data-del]', sheet).addEventListener('click', () => { close(); deleteItem(t.id); });
+    },
+  });
+}
+
+/** Créer une liste, ou modifier / supprimer une liste existante. */
+function openListSheet(l) {
+  let kind = l?.kind || 'shop';
+  let emoji = l?.emoji || '🛒', picked = !!l; // l'icône suit le type tant qu'on n'en a pas choisi une
+  const emojis = [...new Set([...(l ? [l.emoji] : []), ...LIST_EMOJIS])];
+  openSheet(`
+    <div class="sheet-head"><h3>${l ? 'Modifier la liste' : 'Nouvelle liste'}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
+    ${l ? '' : `<div class="field-label" style="margin-top:4px">Quel type de liste ?</div>
+    <div class="type-grid">${LIST_TYPES.map(t => `<button type="button" class="type-opt bb-${t.v} ${t.v === kind ? 'on' : ''}" data-type="${t.v}" aria-pressed="${t.v === kind}"><span class="bb-ico">${t.emoji}</span><b>${t.l}</b><small>${t.d}</small></button>`).join('')}</div>`}
+    <input class="field" id="lName" maxlength="24" aria-label="Nom de la liste" placeholder="${LIST_TYPES.find(t => t.v === kind).ph}" value="${esc(l?.name || '')}">
+    <div class="field-label">Icône</div>
+    <div class="emoji-grid">${emojis.map(e => `<button type="button" class="emoji-opt ${e === emoji ? 'on' : ''}" data-emoji="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+    <div class="sheet-actions">
+      ${l && l.id !== 'courses' ? `<button class="btn ghost danger" data-del aria-label="Supprimer la liste">${ic('trash')}</button>` : ''}
+      <button class="btn primary" data-save>${l ? 'Enregistrer' : 'Créer la liste'}</button>
+    </div>`, {
+    onMount(sheet, close) {
+      const inp = $('#lName', sheet);
+      $('.emoji-grid', sheet).addEventListener('click', e => {
+        const b = e.target.closest('.emoji-opt'); if (!b) return;
+        emoji = b.dataset.emoji; picked = true; haptic(5);
+        $$('.emoji-opt', sheet).forEach(x => x.classList.toggle('on', x === b));
+      });
+      $('.type-grid', sheet)?.addEventListener('click', e => {
+        const b = e.target.closest('.type-opt'); if (!b) return;
+        const t = LIST_TYPES.find(x => x.v === b.dataset.type);
+        kind = t.v; haptic(5);
+        $$('.type-opt', sheet).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+        inp.placeholder = t.ph;
+        if (!picked) { emoji = t.emoji; $$('.emoji-opt', sheet).forEach(x => x.classList.toggle('on', x.dataset.emoji === emoji)); }
+      });
+      const save = () => {
+        const name = cap(inp.value.trim().replace(/\s+/g, ' '));
+        if (!name) { shake(inp); inp.focus(); return; }
+        const same = x => x.name.toLowerCase() === name.toLowerCase();
+        if (allLists().some(x => x.id !== l?.id && same(x))) { shake(inp); toast(`La liste « ${name} » existe déjà`); return; }
+        // Recréer « À faire » après suppression : on réaffiche la liste d'origine
+        const id = l?.id || BASE_LISTS.find(b => same(b) && b.kind === kind)?.id || uid();
+        store.upsert('lists', { id, name, emoji, kind, hidden: false });
+        haptic([8, 40, 8]);
+        close();
+        if (!l) openList(id);
+      };
+      $('[data-save]', sheet).addEventListener('click', save);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+      $('[data-del]', sheet)?.addEventListener('click', () => { close(); deleteList(l); });
+    },
+  });
+}
+
+function deleteList(l) {
+  const base = BASE_LISTS.some(b => b.id === l.id);
+  const content = entriesOf(l.id);
+  const rec = store.get('lists', l.id);
+  if (content.length) store.removeMany('tasks', content.map(i => i.id));
+  if (base) store.upsert('lists', { id: l.id, name: l.name, emoji: l.emoji, hidden: true });
+  else store.remove('lists', l.id);
+  goHome();
+  toast(`Liste « ${l.name} » supprimée`, {
+    action: 'Annuler', ms: 7000,
+    onAction: () => {
+      if (base) store.upsert('lists', { id: l.id, hidden: false }); else store.restore('lists', rec);
+      if (content.length) store.restore('tasks', content);
+      openList(l.id);
+    },
+  });
 }
 
 function attachSwipe(container, onDelete) {
@@ -662,16 +872,14 @@ const centsToInput = c => (c / 100).toFixed(2).replace('.', ',');
 
 function openDebtSheet(x, debtor) {
   const isEdit = !!x;
-  const legacyHalf = x?.split === 'half';
   const st = x
-    ? { ...x, debtor: debtorOf(x), half: !!x.total || legacyHalf, input: x.total || (legacyHalf ? x.amount : x.amount) }
-    : { id: uid(), title: '', debtor: debtor || me(), half: false, input: 0, cat: 'courses', date: todayISO(), by: me() };
+    ? { ...x, debtor: debtorOf(x), input: owedOf(x) } // anciennes dépenses partagées : on montre ce qui est réellement dû
+    : { id: uid(), title: '', debtor: debtor || me(), input: 0, cat: 'courses', date: todayISO(), by: me() };
   const html = `
     <div class="sheet-head"><h3>${isEdit ? 'Modifier' : 'Nouvelle dette'}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
     <div class="field-label" style="margin-top:4px">Qui doit ?</div>
     ${seg('debtor', [{ v: me(), l: `${esc(nameOf(me()))} (moi)` }, { v: other(me()), l: esc(nameOf(other(me()))) }], st.debtor)}
     <label class="amount-field"><input id="fAmount" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${st.input ? centsToInput(st.input) : ''}"><span>€</span></label>
-    <button type="button" class="half-toggle ${st.half ? 'on' : ''}" id="fHalf"><span class="sw"></span>Dépense partagée : on divise par 2</button>
     <p class="hint center" id="fHint"></p>
     <input class="field" id="fTitle" placeholder="Pour quoi ? (ex. Delhaize, ciné…)" maxlength="60" value="${esc(st.title)}">
     <div class="cats" id="fCats">${CATS.map(c => `<button type="button" class="cat ${c.id === st.cat ? 'on' : ''}" data-cat="${c.id}"><span>${c.e}</span>${c.l}</button>`).join('')}</div>
@@ -685,7 +893,7 @@ function openDebtSheet(x, debtor) {
   openSheet(html, {
     onMount(sheet, close) {
       const amt = $('#fAmount', sheet);
-      const owed = () => { const a = parseAmount(amt.value); return st.half ? Math.round(a / 2) : a; };
+      const owed = () => parseAmount(amt.value);
       const hint = () => {
         const v = owed();
         const d = st.debtor, c = other(d);
@@ -695,11 +903,6 @@ function openDebtSheet(x, debtor) {
       };
       bindAmount(amt, hint);
       bindSegs(sheet, (name, v) => { st[name] = v; hint(); });
-      $('#fHalf', sheet).addEventListener('click', e => {
-        st.half = !st.half; haptic(5);
-        e.currentTarget.classList.toggle('on', st.half);
-        hint();
-      });
       hint();
       $('#fCats', sheet).addEventListener('click', e => {
         const b = e.target.closest('.cat'); if (!b) return;
@@ -710,8 +913,8 @@ function openDebtSheet(x, debtor) {
         const a = parseAmount(amt.value);
         if (a <= 0) { shake($('.amount-field', sheet)); amt.focus(); return; }
         const rec = {
-          id: st.id, payer: other(st.debtor), split: 'full', amount: st.half ? Math.round(a / 2) : a,
-          total: st.half ? a : null, cat: st.cat, by: st.by || me(),
+          id: st.id, payer: other(st.debtor), split: 'full', amount: a, // toujours dû en entier
+          total: a === st.input ? st.total || null : null, cat: st.cat, by: st.by || me(),
           title: $('#fTitle', sheet).value.trim() || catOf(st.cat).l,
           date: $('#fDate', sheet).value || todayISO(),
         };
@@ -779,6 +982,13 @@ function openSettleDetail(sid) {
 }
 
 /* ================================================================ réglages */
+const isAndroid = () => /android/i.test(navigator.userAgent);
+const WIDGET_APK = 'https://github.com/jbobel95/duo/releases/latest/download/duo-widget.apk';
+/** Ouvre l'app « Duo Widget » du téléphone avec la connexion de Duo : rien à copier. Le code ne quitte pas l'appareil. */
+function widgetLink() {
+  const q = `c=${encodeURIComponent(encodeCfg(store.cfg))}&me=${me()}`;
+  return `intent://connect?${q}#Intent;scheme=duowidget;package=be.duo.widget;end`;
+}
 let widgetJS = null; // chargé à l'avance : sur iPhone, copier doit se faire tout de suite au toucher
 function openSettings() {
   if (!widgetJS) fetch('widget-iphone.js', { cache: 'no-store' }).then(r => (r.ok ? r.text() : null)).then(t => { widgetJS = t; }).catch(() => {});
@@ -821,10 +1031,16 @@ function openSettings() {
     </div>` : ''}
 
     ${gh ? `<div class="group"><h4>Widget sur l'écran d'accueil</h4>
-      <div class="group-card"><div class="row"><span class="muted" style="line-height:1.5">
+      ${isAndroid() ? `<div class="group-card steps">
+        <div class="row"><b class="step">1</b><span>Télécharge, ouvre le fichier, puis <b>Installer</b>.</span><a class="btn primary sm" href="${WIDGET_APK}" download>Installer</a></div>
+        <div class="row"><b class="step">2</b><span>Reviens ici et relie-le à Duo.</span><button class="btn primary sm" data-a="widget-connect">Connecter</button></div>
+        <div class="row"><b class="step">3</b><span>Touche <b>Ajouter à l'écran d'accueil</b>. C'est tout !</span></div>
+      </div>
+      <p class="foot" style="margin-top:8px;text-align:left;padding-left:4px">Android demande une fois d'autoriser Chrome : accepte. Si le Samsung refuse : Paramètres → Sécurité et confidentialité → « Blocage automatique », coupe-le, installe, puis réactive-le.</p>`
+      : `<div class="group-card"><div class="row"><span class="muted" style="line-height:1.5">
         <b>iPhone</b> : installe l'app gratuite <b>Scriptable</b>, copie le script ci-dessous, colle-le dans un nouveau script Scriptable, lance-le une fois, puis ajoute un widget Scriptable (petit, moyen ou grand).<br>
-        <b>Samsung</b> : appui long sur l'icône Duo → raccourcis « Ajouter », « Courses », « Dépenses ».</span></div></div>
-      <div class="stack" style="margin-top:12px"><button class="btn ghost block" data-a="widget">${ic('copy')} Copier le script du widget iPhone</button></div>
+        <b>Samsung</b> : ouvre ces réglages sur le Samsung, l'installation se fait en 3 étapes.</span></div></div>
+      <div class="stack" style="margin-top:12px"><button class="btn ghost block" data-a="widget">${ic('copy')} Copier le script du widget iPhone</button></div>`}
     </div>` : ''}
 
     <div class="group"><h4>Apparence</h4>
@@ -833,7 +1049,7 @@ function openSettings() {
 
     <div class="group">
       <button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button>
-      <p class="foot">Duo v1.0 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.1 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </div>`;
 
   let off;
@@ -889,6 +1105,10 @@ function openSettings() {
         if (a === 'push-off') { await disablePush(); toast('Notifications désactivées'); paintPush(); renderInstall(); }
         if (a === 'push-test') testNotification().catch(err => toast(err.message));
         if (a === 'code') { close(); openShareCode(); }
+        if (a === 'widget-connect') {
+          location.href = widgetLink();
+          setTimeout(() => { if (document.visibilityState === 'visible') toast("Le widget n'est pas encore installé : fais d'abord l'étape 1.", { ms: 6000 }); }, 1800);
+        }
         if (a === 'widget') {
           if (!widgetJS) { toast('Chargement du script… réessaie dans une seconde'); return; }
           if (await copyText(widgetJS)) { haptic(); toast('Script copié ✓ Colle-le dans Scriptable'); }
@@ -1193,6 +1413,16 @@ function announce(incoming) {
   const msgs = [];
   if (added.length) msgs.push(`${who} a ajouté : ${added.slice(0, 3).join(', ')}${added.length > 3 ? ` +${added.length - 3}` : ''}`);
   if (checked) msgs.push(`${who} a mis ${checked} article${checked > 1 ? 's' : ''} dans le panier`);
+  for (const l of allLists()) {
+    const mine = incoming.filter(x => x.col === 'tasks' && x.rec.list === l.id && live(x));
+    const plus = mine.filter(x => !x.prev).map(x => x.rec.name);
+    const ok = mine.filter(x => x.prev && !x.prev.done && x.rec.done).map(x => x.rec.name);
+    if (plus.length) msgs.push(`${who} a ajouté dans ${l.name} : ${plus.slice(0, 3).join(', ')}${plus.length > 3 ? ` +${plus.length - 3}` : ''}`);
+    if (ok.length) msgs.push(`${who} a coché dans ${l.name} : ${ok.slice(0, 3).join(', ')}${ok.length > 3 ? ` +${ok.length - 3}` : ''}`);
+  }
+  for (const x of incoming.filter(x => x.col === 'lists' && !x.prev && live(x) && !BASE_LISTS.some(b => b.id === x.rec.id))) {
+    msgs.push(`${who} a créé la liste ${x.rec.emoji} ${x.rec.name}`);
+  }
   for (const x of incoming.filter(x => x.col === 'expenses' && x.rec.split === 'settle' && !x.prev && live(x))) {
     msgs.push(`${who} a validé un paiement de ${money(x.rec.amount)}`);
   }
@@ -1245,7 +1475,19 @@ function showApp() {
   renderAll();
   renderInstall();
   startAutoSync();
-  refreshPush();
+  store.queue.then(refreshPush); // après la première synchro : on sait alors si l'abonnement a expiré
+}
+
+/** Ouverture depuis la notification « Nouvelle version » : on installe et on recharge sans rien demander. */
+let autoReload = false;
+async function updateNow() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) return;
+  autoReload = true;
+  setTimeout(() => (autoReload = false), 20_000);
+  toast('✨ Mise à jour de Duo…');
+  await reg.update().catch(() => {});
+  if (!reg.installing && !reg.waiting) { autoReload = false; toast('Duo est à jour ✓'); }
 }
 
 /* ================================================================ démarrage */
@@ -1255,9 +1497,10 @@ function init() {
   $('#syncBtn').insertAdjacentHTML('beforeend', ic('sync'));
   $('#settingsBtn').innerHTML = ic('sliders');
   $('.add-btn').innerHTML = ic('plus');
+  $('#listMore').innerHTML = ic('more');
 
   // onglets
-  $$('.tab').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab !== tab) { haptic(5); setTab(b.dataset.tab); } }));
+  $$('.tab').forEach(b => b.addEventListener('click', () => { if (b.dataset.tab !== tab) { haptic(5); setTab(b.dataset.tab); } else if (tab === 'courses' && curList) { haptic(5); goHome(); } }));
   $('#settingsBtn').addEventListener('click', openSettings);
   $('#syncBtn').addEventListener('click', () => {
     if (!store.synced) { toast('Mode local : connecte un dépôt GitHub dans Réglages pour synchroniser.'); return; }
@@ -1265,7 +1508,22 @@ function init() {
     store.sync();
   });
 
-  // courses
+  // listes
+  $('#listBack').innerHTML = `${ic('back')} Nos listes`;
+  $('#listBack').addEventListener('click', () => { haptic(5); goHome(); });
+  $('#listHome').addEventListener('click', e => {
+    if (e.target.closest('[data-newlist]')) { haptic(5); return openListSheet(null); }
+    const b = e.target.closest('[data-list]');
+    if (b) { haptic(5); openList(b.dataset.list); }
+  });
+  window.addEventListener('popstate', () => { if (!$('#app').hidden && (history.state?.list || null) !== curList) showList(history.state?.list || null); });
+  $('#listMore').addEventListener('click', () => { haptic(5); openListSheet(activeList()); });
+  $('#whoRow').addEventListener('click', e => {
+    const b = e.target.closest('[data-who]'); if (!b) return;
+    addFor = b.dataset.who; haptic(5);
+    $('#addInput').focus();
+    renderSuggest();
+  });
   const input = $('#addInput');
   $('#addForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -1301,12 +1559,15 @@ function init() {
   list.addEventListener('click', e => {
     if (suppressClick) return;
     if (e.target.closest('[data-act="clear-done"]')) {
-      const done = store.list('items').filter(i => i.done);
-      store.removeMany('items', done.map(i => i.id));
+      const L = activeList(), col = colOf(L.id);
+      const done = entriesOf(L.id).filter(i => i.done);
+      store.removeMany(col, done.map(i => i.id));
       haptic(12);
-      toast(`Panier vidé (${done.length})`, { action: 'Annuler', onAction: () => store.restore('items', done) });
+      toast(`${KINDS[L.kind].cleared} (${done.length})`, { action: 'Annuler', onAction: () => store.restore(col, done) });
       return;
     }
+    const fb = e.target.closest('[data-for]');
+    if (fb) { const t = store.get('tasks', fb.closest('.item').dataset.id); if (t) { haptic(5); openTaskSheet(t); } return; }
     const li = e.target.closest('.item');
     if (li && !li.classList.contains('checking') && !li.classList.contains('unchecking')) toggleItem(li);
   });
@@ -1346,7 +1607,7 @@ function init() {
 
   // synchro au retour dans l'app / au retour du réseau
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync(); renderHeader(); }
+    if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync().then(refreshPush); renderHeader(); }
     // On quitte l'app : on envoie tout de suite ce qui attend, pour que l'autre reçoive sa notification
     else if (store.dirty && store.synced) { clearTimeout(store.pushTimer); store.sync(); }
   });
@@ -1363,26 +1624,45 @@ function init() {
 
   // ouverture depuis une notification (./#courses ou ./#depenses)
   // et depuis les raccourcis de l'icône (Android) : #ajouter ouvre la liste, prête à taper
+  // #liste-<id> ouvre une liste précise
+  const target = hash => {
+    const t = hash.replace(/^.*#/, '');
+    if (t === 'depenses') return { tab: 'depenses' };
+    if (t === 'courses' || t === 'ajouter') return { tab: 'courses', list: 'courses', add: t === 'ajouter' };
+    if (t === 'maj') return { tab: 'courses', maj: true };
+    if (t === 'reglages') return { tab: 'courses', settings: true };
+    if (t.startsWith('liste-')) return { tab: 'courses', list: decodeURIComponent(t.slice(6)) };
+    return null;
+  };
   let wantAdd = false;
-  const h = location.hash.slice(1);
-  if (h === 'courses' || h === 'depenses' || h === 'ajouter') {
-    tab = h === 'depenses' ? 'depenses' : 'courses'; wantAdd = h === 'ajouter';
+  const first = location.hash ? target(location.hash) : null;
+  if (first) {
+    tab = first.tab; wantAdd = !!first.add;
     history.replaceState(null, '', location.pathname);
-  }
+  } else curList = history.state?.list || null; // rechargement de la page : on reste dans la liste
   window.addEventListener('hashchange', () => {
-    const t = location.hash.slice(1);
-    if (!['courses', 'depenses', 'ajouter'].includes(t) || $('#app').hidden) return;
+    const t = location.hash ? target(location.hash) : null;
+    if (!t || $('#app').hidden) return;
     history.replaceState(null, '', location.pathname);
-    setTab(t === 'depenses' ? 'depenses' : 'courses');
-    if (t === 'ajouter') setTimeout(() => $('#addInput')?.focus(), 350);
+    if (t.maj) return updateNow();
+    if (t.list) openList(t.list, false);
+    setTab(t.tab);
+    if (t.settings) openSettings();
+    if (t.add) setTimeout(() => $('#addInput')?.focus(), 350);
   });
   navigator.serviceWorker?.addEventListener('message', e => {
-    if (e.data?.type === 'open' && !$('#app').hidden) { if (e.data.tab && e.data.tab !== tab) setTab(e.data.tab); store.sync(); }
+    if (e.data?.type === 'open' && !$('#app').hidden) {
+      const t = target(e.data.url || '') || { tab: e.data.tab };
+      if (t.maj) return updateNow();
+      if (t.list) openList(t.list, false);
+      if (t.tab && t.tab !== tab) setTab(t.tab);
+      store.sync();
+    }
   });
 
   if (!store.cfg) showOnboarding('welcome');
   else if (!store.cfg.me) showOnboarding('who');
-  else { showApp(); if (wantAdd) setTimeout(() => $('#addInput')?.focus(), 400); }
+  else { showApp(); if (first?.list) openList(first.list, false); if (first?.maj) updateNow(); if (first?.settings) openSettings(); if (wantAdd) setTimeout(() => $('#addInput')?.focus(), 400); }
 
   const dev = ['localhost', '127.0.0.1'].includes(location.hostname);
   if (dev && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
@@ -1391,6 +1671,7 @@ function init() {
     navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(err => console.warn('[duo] service worker :', err));
     // Nouvelle version publiée : proposer de recharger
     navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (autoReload) return location.reload();
       if (hadController) toast('✨ Nouvelle version de Duo', { action: 'Mettre à jour', onAction: () => location.reload(), ms: 15000 });
     });
   }
