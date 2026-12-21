@@ -428,7 +428,6 @@ export function createNous(ui) {
           <button type="button" class="orb" id="orb"><svg viewBox="0 0 100 100" aria-hidden="true"><circle id="orbRing" cx="50" cy="50" r="47"/></svg><span class="pk" id="orbEmoji"></span><span class="orb-num" id="orbNum"></span></button>
         </div>
         <div class="orb-label" id="orbLabel"></div>
-        <p class="orb-tip">Touche pour envoyer · reste appuyé pour en charger jusqu'à ${MAX}</p>
         <div class="pk-chips">${POKES.map(p => `<button type="button" class="pk-chip" data-poke="${p.id}" style="--k1:${p.c1};--k2:${p.c2}"><span class="pk"><i>${p.m}</i><b>${p.s}</b></span><small>${p.chip}</small></button>`).join('')}</div>
       </div>
       <div class="ncard question" id="qCard"></div>

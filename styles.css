@@ -807,8 +807,7 @@ input[type="date"].field { min-height: 52px; -webkit-appearance: none; appearanc
 :root:not([data-theme="light"]) .plus { color: #fff; }
 @media (prefers-color-scheme: light) { :root[data-theme="auto"] .plus { color: var(--k1); } }
 @keyframes plus { 0% { transform: translateY(60px) scale(.4); opacity: 0; } 25% { opacity: 1; transform: translateY(14px) scale(1.2); } 100% { transform: translateY(-24px); opacity: 0; } }
-.orb-label { font-size: 21px; font-weight: 850; letter-spacing: -.03em; }
-.orb-tip { margin: 4px 0 16px; font-size: 13px; color: var(--muted); }
+.orb-label { margin-bottom: 18px; font-size: 21px; font-weight: 850; letter-spacing: -.03em; }
 .pk-chips { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .pk-chip { min-width: 0; padding: 12px 0 9px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--card); border: 2px solid var(--line); transition: transform .3s var(--spring), border-color .25s, background .25s; }
 .pk-chip small { font-size: 11.5px; font-weight: 750; color: var(--muted); }
