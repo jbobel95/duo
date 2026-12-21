@@ -1106,7 +1106,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v1.8 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.9 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>
@@ -1838,6 +1838,7 @@ function init() {
     if (t.add) setTimeout(() => $('#addInput')?.focus(), 350);
   });
   navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data?.type === 'push') return store.sync(); // notification reçue pendant que Duo est ouvert : on va chercher la nouveauté
     if (e.data?.type === 'open' && !$('#app').hidden) {
       openedAt = Date.now();
       const t = target(e.data.url || '') || { tab: e.data.tab };

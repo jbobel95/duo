@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v23';
+const CACHE = 'duo-v24';
 const SHELL = [
   './',
   './index.html',
@@ -61,6 +61,10 @@ self.addEventListener('fetch', e => {
 // ------------------------------------------------------------------ notifications push
 // Charge utile envoyée par la tâche GitHub : { title, body, tag, url, items? }
 // Pour les courses, les articles des notifications successives sont regroupés en une seule.
+// Duo ouvert à l'écran : pas de notification, l'app se met à jour et affiche la nouveauté elle-même.
+// Safari (iPhone) exige quand même une notification à chaque push, sinon il coupe l'abonnement après 3 :
+// on l'affiche sans bruit et on la retire aussitôt.
+const STRICT = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
 self.addEventListener('push', e => {
   e.waitUntil((async () => {
     let d = {};
@@ -72,6 +76,14 @@ self.addEventListener('push', e => {
       const items = [...new Set([...old, ...d.items])];
       d.items = items;
       body = items.length > 6 ? items.slice(0, 6).join(', ') + ` et ${items.length - 6} autres` : items.join(', ');
+    }
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.some(c => c.visibilityState === 'visible' && c.focused !== false)) {
+      for (const c of wins) c.postMessage({ type: 'push' });
+      if (!STRICT) return;
+      await self.registration.showNotification(d.title || 'Duo', { body, tag: d.tag || 'duo', silent: true });
+      for (const n of await self.registration.getNotifications()) n.close();
+      return;
     }
     await self.registration.showNotification(d.title || 'Duo', {
       body,
