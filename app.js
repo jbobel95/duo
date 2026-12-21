@@ -1106,7 +1106,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v1.6 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.7 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>

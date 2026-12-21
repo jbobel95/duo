@@ -10,7 +10,7 @@
 //          → créée par celui qui choisit le mot (manches impaires : celui qui a invité) ; ensuite seul celui qui devine y écrit.
 //   Un point par manche : à celui qui devine s'il trouve, sinon à celui qui a choisi le mot.
 // Ainsi les deux n'écrivent jamais en même temps dans le même enregistrement (la fusion garde le plus récent).
-// Devine mon dessin : voir dessin.js (parties `kind: 'dessin'`, manches `kind: 'dessin-manche'`) ; cet onglet l'affiche et le relie à la bulle.
+// Devine mon dessin : voir dessin.js (parties `kind: 'dessin'`, manches `dessin-manche`, feuilles `dessin-feuille`) ; cet onglet l'affiche et le relie à la bulle.
 // Collection `msgs` : messages et réactions d'un match → { g (match), who, t (texte), e (1 = un emoji seul) }.
 import { store, uid } from './sync.js';
 import { createDessin, DESSIN } from './dessin.js';
@@ -140,8 +140,8 @@ export function createJeux(ui) {
 
   /* ================================================================ Devine mon dessin (dessiné par dessin.js) */
   function dsBar(m) {
-    const s = dessin.summary(m), r = s.round || {};
-    const st = m.st === 'invite' ? 'Invitation' : m.st === 'no' ? 'Refusé' : s.done ? 'Terminé' : `Manche ${r.n}/${r.of}`;
+    const s = dessin.summary(m);
+    const st = m.st === 'invite' ? 'Invitation' : m.st === 'no' ? 'Refusé' : s.done ? 'Terminé' : 'En cours'; // la manche est affichée par le jeu
     return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge">${m.st === 'play' && !s.done ? '<i></i>' : ''}${st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>`;
   }
   function paintDessin(m) {
@@ -154,7 +154,7 @@ export function createJeux(ui) {
     const body = $('#jxBody');
     if (m.st === 'invite' && m.to === me()) {
       body.dataset.own = '1';
-      body.innerHTML = `<div class="jx-cta ds-inv"><span class="jx-inv-art">🎨</span><p><b>${esc(nameOf(m.by))}</b> te défie à <b>Devine mon dessin</b> en ${m.rounds || 2} manches. Chacun dessine à son tour, l'autre devine.</p>
+      body.innerHTML = `<div class="jx-cta ds-inv"><span class="jx-inv-art">🎨</span><p><b>${esc(nameOf(m.by))}</b> te défie à <b>Devine mon dessin</b> en ${m.rounds || 2} manches. Chacun choisit le thème à son tour, vous dessinez en même temps (1 minute chacun), puis chacun devine le dessin de l'autre.</p>
         <button type="button" class="btn primary block" data-join>🎨 Rejoindre le match</button><button type="button" class="btn ghost block" data-decline>Pas maintenant</button></div>`;
     } else if (m.st === 'no') {
       body.dataset.own = '1';
@@ -413,7 +413,7 @@ export function createJeux(ui) {
 
   /* ================================================================ arrivées de l'autre */
   function incoming() {
-    const recs = store.list('games').filter(involved), msgs = store.list('msgs');
+    const recs = store.list('games'), msgs = store.list('msgs'); // les données ne concernent que vous deux
     if (!known) {
       known = new Set(recs.map(r => r.id)); knownMsgs = new Set(msgs.map(x => x.id));
       for (const r of recs) lastSt[r.id] = r.st;
@@ -433,7 +433,9 @@ export function createJeux(ui) {
         else if (was === 'invite' && r.st === 'no' && !viewing) toast(`${nameOf(r.to)} ne peut pas jouer maintenant`);
         else if (was === 'play' && r.st === 'done' && !viewing) toast(`🏁 Match de dessin terminé`, { action: 'Voir', onAction: go });
       } else if (r.kind === 'dessin-manche') {
-        if (was !== 'guess' && r.st === 'guess' && r.gu === me()) { haptic([10, 50, 10]); if (!viewing) toast(`🎨 ${nameOf(r.dr)} t'a dessiné quelque chose`, { action: 'Deviner', onAction: go, ms: 9000 }); }
+        if (isNew && r.ch && r.ch !== me()) { haptic([10, 50, 10]); if (!viewing) toast(`🎨 ${nameOf(r.ch)} a choisi le thème : à toi de dessiner !`, { action: 'Dessiner', onAction: go, ms: 9000 }); }
+      } else if (r.kind === 'dessin-feuille') {
+        if (was !== 'guess' && r.st === 'guess' && r.gu === me()) { haptic([10, 50, 10]); if (!viewing) toast(`🎨 ${nameOf(r.dr)} t'a envoyé son dessin`, { action: 'Deviner', onAction: go, ms: 9000 }); }
       } else if (r.kind === 'pendu') {
         if (isNew && r.st === 'invite') { haptic([10, 50, 10]); if (!viewing) toast(`🎮 ${nameOf(r.by)} te défie au Pendu`, { action: 'Rejoindre', onAction: go, ms: 9000 }); }
         else if (was === 'invite' && r.st === 'play' && !viewing) toast(`🎮 ${nameOf(r.to)} a rejoint le match`, { action: 'Regarder', onAction: go, ms: 7000 });

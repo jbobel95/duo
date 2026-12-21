@@ -1,15 +1,17 @@
-// dessin.js — « Devine mon dessin » : chacun à son tour choisit un thème, dessine le mot que Duo lui donne, l'autre devine.
+// dessin.js — « Devine mon dessin » : à chaque manche, l'un de vous deux choisit un thème (à tour de rôle) ; Duo donne
+// un mot différent à chacun ; vous dessinez en même temps, 1 minute chacun ; puis chacun devine le dessin de l'autre.
 //
-// Données (collection `games`). Règle : un enregistrement n'a jamais deux auteurs en même temps.
-//   partie { id, kind: 'dessin', by (invite et dessine en premier), to, st: 'invite' | 'play' | 'done' | 'no', rounds: 2 | 4 | 6,
-//            sc: { a, b }, win: 'a' | 'b' | '' (égalité), endAt }
-//            `by` la crée (invite) ; `to` la rejoint ou refuse (jeux.js) ; le devineur de la dernière manche la termine (done).
-//   manche { id: `${partie}|${n}` (n = 1…rounds), kind: 'dessin-manche', g (partie), n, dr (dessine), gu (devine),
-//            th (thème), w (mot brouillé), rr (1 = mot déjà changé), st: 'draw' | 'guess' | 'ok' | 'ko',
-//            d (dessin encodé), sentAt, v (vu par le devineur), t (essais), near (petite faute pardonnée), gaveUp, endAt }
-//            `dr` est seul à l'écrire tant qu'elle est en 'draw' (thème, mot, envoi → 'guess') ;
-//            ensuite seul `gu` l'écrit (vu, essais, fin 'ok' | 'ko').
-// Les manches impaires sont dessinées par `by`, les paires par `to`. Le score se recalcule à partir des manches.
+// Données (collection `games`). Règle : un enregistrement n'a jamais deux auteurs pendant la même phase.
+//   partie { id, kind: 'dessin', by, to, st: 'invite' | 'play' | 'done' | 'no', rounds: 2 | 4 | 6, sc: { a, b }, win: 'a' | 'b' | '' (égalité), endAt }
+//            `by` la crée (invite) ; `to` la rejoint ou refuse (jeux.js) ; la clôture 'done' est écrite une seule fois :
+//            par celui qui termine la dernière devinette en voyant tout fini, sinon (fins quasi simultanées) par `by` au rendu.
+//   manche { id: `${partie}|${n}`, kind: 'dessin-manche', g, n, ch (choisit le thème : `by` aux manches impaires, `to` aux paires),
+//            th (thème), wa, wb (mot de a, mot de b, brouillés) } — écrite une seule fois, par `ch`.
+//   feuille { id: `${partie}|${n}|${w}`, kind: 'dessin-feuille', g, n, dr (= w, dessine), gu (devine), st: 'draw' | 'guess' | 'ok' | 'ko',
+//            t0 (départ du chrono), w (mot changé, brouillé), rr, d (dessin encodé), sentAt, auto (envoyé par le chrono),
+//            v (vu), t (essais), near, gaveUp, endAt }
+//            `dr` l'écrit jusqu'à l'envoi (départ du chrono, mot changé, envoi → 'guess') ; ensuite seul `gu` l'écrit (vu, essais, fin).
+// Le score se recalcule à partir des feuilles terminées.
 
 export const DESSIN = { id: 'dessin', name: 'Devine mon dessin', d: 'Dessine, l’autre devine', c1: '#5f9e1c', c2: '#d9b310' };
 
@@ -180,19 +182,22 @@ const SVG = {
 };
 
 /* ================================================================ le jeu */
+/* ================================================================ le jeu */
 export function createDessin(api) {
   const { $, $$, esc, ic, av, me, other, nameOf, openSheet, toast, haptic, shake, confetti, reducedMotion, store, uid } = api;
+  const SECONDS = Math.max(3, +api.drawSeconds || 60);   // 1 minute ; la page de test l'accélère
+  const LIMIT_MS = SECONDS * 1000;
 
   let root = null, gid = null, lastKey = '', lastType = '', ro = null;
-  let hideWord = false, pendingWrong = false;
+  let hideWord = false, pendingWrong = false, clock = null, tickT = 0;
   const boards = new Map();            // clé → feuille (canvas) gardée d'un rendu à l'autre
   const byEl = new WeakMap();
-  const drafts = new Map();            // manche → traits du dessin en cours
+  const drafts = new Map();            // feuille → traits du dessin en cours
   const tool = { color: 0, size: 1, eraser: false };
-  const triesSeen = {};                // manche → essais déjà vus (le dessinateur voit arriver les nouveaux)
+  const triesSeen = {};                // feuille → essais déjà vus (le dessinateur voit arriver les nouveaux)
   const asked = {};                    // confirmations en deux temps (effacer, abandonner, annuler)
-  const vSent = new Set();
-  const timers = new Set();
+  const warned = {};                   // feuille → dernière seconde signalée
+  const vSent = new Set(), sending = new Set(), timers = new Set();
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
 
   // Préférences locales, propres à chaque personne (la page de test fait jouer les deux dans le même navigateur).
@@ -204,57 +209,71 @@ export function createDessin(api) {
   const live = r => (r && !r.deleted ? r : null);
   const fresh = id => live(store.get('games', id));
   const midOf = (g, n) => `${g.id}|${n}`;
+  const fidOf = (g, n, w) => `${g.id}|${n}|${w}`;
   const roundsOf = g => (ROUNDS.includes(+g.rounds) ? +g.rounds : 2);
-  const drawerOf = (g, n) => (n % 2 ? g.by : g.to);
-  const isEnd = m => !!m && (m.st === 'ok' || m.st === 'ko');
-  function pointsOf(m) {
+  const chooserOf = (g, n) => (n % 2 ? g.by : g.to);
+  const sent = f => !!f && (f.st === 'guess' || f.st === 'ok' || f.st === 'ko');
+  const isEnd = f => !!f && (f.st === 'ok' || f.st === 'ko');
+  const wordOf = (m, f, w) => dec(f?.w || m?.[`w${w}`]);
+  const remaining = t0 => (t0 ? Math.max(0, LIMIT_MS - (Date.now() - t0)) : LIMIT_MS);
+  const fmt = ms => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function pointsOf(f) {
     const p = { a: 0, b: 0 };
-    if (m?.st === 'ok') { p[m.gu] += Math.max(1, TRIES + 1 - (m.t?.length || 1)); p[m.dr] += 1; }
+    if (f?.st === 'ok') { p[f.gu] += Math.max(1, TRIES + 1 - (f.t?.length || 1)); p[f.dr] += 1; }
     return p;
   }
   function stateOf(g) {
-    const R = roundsOf(g), ms = [], score = { a: 0, b: 0 };
+    const R = roundsOf(g), rs = [], score = { a: 0, b: 0 };
     let cur = 0;
     for (let n = 1; n <= R; n++) {
-      const m = fresh(midOf(g, n));
-      ms.push(m);
-      if (isEnd(m)) { const p = pointsOf(m); score.a += p.a; score.b += p.b; }
-      else if (!cur) cur = n;
+      const r = { n, m: fresh(midOf(g, n)), f: { a: fresh(fidOf(g, n, 'a')), b: fresh(fidOf(g, n, 'b')) } };
+      r.done = !!r.m && isEnd(r.f.a) && isEnd(r.f.b);
+      for (const w of ['a', 'b']) { const p = pointsOf(r.f[w]); score.a += p.a; score.b += p.b; }
+      if (!r.done && !cur) cur = n;
+      rs.push(r);
     }
-    const n = cur || R, dr = drawerOf(g, n);
-    const over = g.st === 'done' || !cur;
+    const n = cur || R, over = g.st === 'done' || !cur;
     return {
-      R, ms, cur, n, m: ms[n - 1], dr, gu: other(dr), score, over, lastDone: (cur || R + 1) - 1,
+      R, rs, cur, n, r: rs[n - 1], ch: chooserOf(g, n), score, over, lastDone: (cur || R + 1) - 1,
       winner: over ? (score.a > score.b ? 'a' : score.b > score.a ? 'b' : null) : null,
     };
+  }
+  /** Ce que la personne `M` a à faire dans la manche en cours. */
+  function stepOf(s, M) {
+    const r = s.r, O = other(M), fm = r.f[M], fo = r.f[O];
+    if (!r.m) return s.ch === M ? 'pick' : 'wait-theme';
+    if (!sent(fm)) return 'draw';
+    if (fo?.st === 'guess') return 'guess';
+    if (!sent(fo)) return 'wait-draw';
+    return 'wait-guess';
   }
 
   /* ---------------------------------------------------------------- résumé pour l'accueil des jeux */
   function summary(game) {
-    const g = fresh(game.id) || game, s = stateOf(g), M = me();
+    const g = fresh(game.id) || game, s = stateOf(g), M = me(), O = other(M);
     const out = { line: '', mine: false, done: false, winner: null, score: s.score, round: { n: s.n, of: s.R } };
     if (g.st === 'no') return { ...out, line: `${nameOf(g.to)} ne peut pas jouer` };
     if (s.over) {
-      const w = s.winner, a = s.score[M], b = s.score[other(M)];
+      const w = s.winner, a = s.score[M], b = s.score[O];
       return { ...out, done: true, winner: w, line: w === M ? `Tu as gagné ${a}–${b} 🏆` : w ? `${nameOf(w)} a gagné ${b}–${a}` : `Égalité ${a}–${b}` };
     }
-    if (g.st === 'invite') {
-      if (g.to === M) return { ...out, line: `${nameOf(g.by)} t'invite à dessiner`, mine: true };
-      const sent = s.ms[0]?.st === 'guess';
-      return { ...out, line: sent ? `En attente de ${nameOf(g.to)}…` : 'À toi de dessiner', mine: !sent };
-    }
-    const m = s.m;
-    if (!m || m.st === 'draw') return { ...out, line: s.dr === M ? 'À toi de dessiner' : `${nameOf(s.dr)} dessine…`, mine: s.dr === M };
-    return { ...out, line: s.gu === M ? 'À toi de deviner' : `${nameOf(s.gu)} devine…`, mine: s.gu === M };
+    if (g.st === 'invite' && g.to === M) return { ...out, line: `${nameOf(g.by)} t'invite à dessiner`, mine: true };
+    const step = stepOf(s, M), fm = s.r.f[M];
+    if (g.st === 'invite' && !['pick', 'draw'].includes(step)) return { ...out, line: `En attente de ${nameOf(g.to)}…` };
+    const L = {
+      pick: ['À toi de choisir le thème', true], draw: [fm?.t0 ? 'Tu dessines…' : 'À toi de dessiner', true], guess: ['À toi de deviner', true],
+      'wait-theme': [`${nameOf(O)} choisit le thème…`, false], 'wait-draw': [`${nameOf(O)} dessine encore…`, false], 'wait-guess': [`${nameOf(O)} devine ton dessin…`, false],
+    }[step];
+    return { ...out, line: L[0], mine: L[1] };
   }
 
   /* ---------------------------------------------------------------- morceaux d'écran */
-  /** Bandeau du score ; `at` = manche dont on montre le résultat (sinon la manche en cours). */
+  /** Bandeau du score (jeux.js y accroche ses bulles : garder .ds-sc.p-a / .p-b) ; `at` = manche dont on montre le résultat. */
   function topHTML(g, s, at = 0) {
     const M = me(), O = other(M), label = at ? `Manche ${at}/${s.R}` : s.over ? 'Terminé' : `Manche ${s.n}/${s.R}`;
     const dots = Array.from({ length: s.R }, (_, i) => {
       const n = i + 1, cls = n <= s.lastDone ? 'done' : n === s.cur && !at ? 'cur' : '';
-      return `<i class="${cls} ${drawerOf(g, n) === M ? 'me' : ''}"></i>`;
+      return `<i class="${cls} ${chooserOf(g, n) === M ? 'me' : ''}"></i>`;
     }).join('');
     return `<div class="ds-top">
       <div class="ds-sc p-${M}"><small>${esc(nameOf(M))}</small><b>${s.score[M]}</b></div>
@@ -262,10 +281,10 @@ export function createDessin(api) {
       <div class="ds-sc r p-${O}"><small>${esc(nameOf(O))}</small><b>${s.score[O]}</b></div>
     </div>`;
   }
-  function inviteHTML(g, sent) {
+  function inviteHTML(g, waiting) {
     if (g.st !== 'invite') return '';
     return `<div class="ds-inv"><span class="ds-wdots"><i></i><i></i><i></i></span>
-      <span class="ds-inv-t"><b>Invitation envoyée à ${esc(nameOf(g.to))}</b><small>${sent ? 'Ton dessin l’attend bien au chaud 📨' : 'Commence déjà : ton dessin l’attendra'}</small></span>
+      <span class="ds-inv-t"><b>Invitation envoyée à ${esc(nameOf(g.to))}</b><small>${waiting ? 'Ton dessin l’attend bien au chaud 📨' : 'Commence déjà : tout l’attendra'}</small></span>
       <button type="button" class="ds-x" data-cancel>Annuler</button></div>`;
   }
   function casesHTML(word, { show = false, hint = false, flip = false } = {}) {
@@ -277,27 +296,32 @@ export function createDessin(api) {
       return `<span class="ds-c ${vis ? 'on' : ''} ${hint && i === 0 && !show ? 'hint' : ''} ${flip ? 'flip' : ''}" style="--k:${i}">${vis ? L : ''}</span>`;
     }).join('')}</span>`).join('')}</div>`;
   }
+  const thChip = th => `<span class="ds-chip th" style="--t1:${th.c1};--t2:${th.c2}">${th.e} ${esc(th.l)}</span>`;
+  const timerHTML = t0 => `<div class="ds-timer" data-clock><i><b style="width:${remaining(t0) / LIMIT_MS * 100}%"></b></i><span>${fmt(remaining(t0))}</span></div>`;
   const slot = key => `<div data-slot="${esc(key)}"></div>`;
-  const usedWords = (g, s) => s.ms.filter(Boolean).map(m => dec(m.w));
+  const usedWords = s => s.rs.flatMap(r => [r.m && dec(r.m.wa), r.m && dec(r.m.wb), r.f.a?.w && dec(r.f.a.w), r.f.b?.w && dec(r.f.b.w)]).filter(Boolean);
   function pickWord(th, avoid) {
     const hist = lsGet('used', []);
     const pools = [th.w.filter(w => !avoid.includes(w) && !hist.includes(w)), th.w.filter(w => !avoid.includes(w)), th.w];
     const pool = pools.find(p => p.length);
     return pool[Math.floor(Math.random() * pool.length)];
   }
-  const remember = w => lsSet('used', [...lsGet('used', []).filter(x => x !== w), w].slice(-60));
+  const remember = (...ws) => lsSet('used', [...lsGet('used', []).filter(x => !ws.includes(x)), ...ws].slice(-60));
 
   /* ---------------------------------------------------------------- écrans */
   function view(g) {
     const s = stateOf(g), M = me();
     if (g.st === 'no') return msgView('no', '🙈', `${nameOf(g.to)} ne peut pas jouer maintenant`, 'Réessaie un peu plus tard.');
-    if (g.st === 'invite' && g.to === M) return msgView('inv', '🎨', `${nameOf(g.by)} t'invite à « Devine mon dessin »`, `${s.R} manches, chacun dessine à son tour.`);
+    if (g.st === 'invite' && g.to === M) return msgView('inv', '🎨', `${nameOf(g.by)} t'invite à « Devine mon dessin »`, `${s.R} manches, 1 minute pour dessiner, en même temps.`);
     const ack = lsGet('ack', {})[g.id] || 0;
     if (s.lastDone >= 1 && s.lastDone > ack) return resultView(g, s, s.lastDone);
     if (s.over) return finalView(g, s);
-    const m = s.m;
-    if (!m || m.st === 'draw') return s.dr === M ? (m ? drawView(g, s, m) : pickView(g, s)) : waitDrawView(g, s, m);
-    return s.gu === M ? guessView(g, s, m) : waitGuessView(g, s, m);
+    switch (stepOf(s, M)) {
+      case 'pick': return pickView(g, s);
+      case 'draw': return drawView(g, s);
+      case 'guess': return guessView(g, s);
+      default: return waitView(g, s, stepOf(s, M));
+    }
   }
 
   function msgView(k, e, title, sub) {
@@ -309,27 +333,53 @@ export function createDessin(api) {
   }
 
   function pickView(g, s) {
-    const first = s.n === 1;
     return {
       key: `pick|${g.id}|${s.n}|${g.st}`,
       html: `${topHTML(g, s)}${inviteHTML(g, false)}
-        <div class="ds-hero"><span class="ds-hero-e">🎨</span><h2>À toi de dessiner !</h2>
-          <p>${first ? 'Choisis un thème : Duo te donne un mot secret à faire deviner.' : `Choisis un thème pour ${esc(nameOf(s.gu))}.`}</p></div>
+        <div class="ds-hero"><span class="ds-hero-e">🎨</span><h2>À toi de choisir le thème !</h2>
+          <p>Duo donne un mot différent à chacun : vous dessinez en même temps, 1 minute chacun.</p></div>
         <div class="ds-themes">${THEMES.map((t, i) => `<button type="button" class="ds-th" data-pick="${t.id}" style="--t1:${t.c1};--t2:${t.c2};--i:${i}">
-          <i>${t.e}</i><b>${esc(t.l)}</b><small>${t.w.length} mots</small></button>`).join('')}</div>`,
+          <i>${t.e}</i><b>${esc(t.l)}</b><small>${t.w.length} mots</small></button>`).join('')}</div>
+        ${recapHTML(g, s)}`,
     };
   }
 
-  function drawView(g, s, m) {
-    const th = themeOf(m.th), word = dec(m.w), key = `pad:${m.id}`;
+  /** Où en est l'autre pendant que je dessine. */
+  function otherHTML(s) {
+    const O = other(me()), fo = s.r.f[O], who = esc(nameOf(O));
+    const t = sent(fo) ? `<b>${who} a déjà fini</b> ✓` : fo?.t0 ? `<b>${who} dessine aussi</b> en ce moment` : `${who} n’a pas encore lancé son chrono`;
+    return `<p class="ds-other ${sent(fo) ? 'ok' : ''}">${av(O, '')}<span>${t}</span></p>`;
+  }
+
+  function drawView(g, s) {
+    const M = me(), r = s.r, th = themeOf(r.m.th), fid = fidOf(g, s.n, M), fm = r.f[M], O = esc(nameOf(other(M)));
+    const t0 = fm?.t0;
+    if (!t0) {
+      return {
+        key: `ready|${fid}|${g.st}|${sent(r.f[other(M)]) ? 1 : 0}`,
+        html: `${topHTML(g, s)}${inviteHTML(g, false)}
+          <div class="ds-ready">
+            ${thChip(th)}
+            <div class="ds-ready-clock"><b>${fmt(LIMIT_MS)}</b><small>pour dessiner</small></div>
+            <h2>Ton mot secret t’attend</h2>
+            <p>Il s’affiche quand tu lances le chrono. ${O} dessine un autre mot du même thème en même temps.</p>
+            <button type="button" class="ds-go" data-start>C’est parti ✏️</button>
+            <small class="ds-by">Thème choisi par ${r.m.ch === M ? 'toi' : esc(nameOf(r.m.ch))}</small>
+          </div>
+          ${otherHTML(s)}`,
+      };
+    }
+    const key = `pad:${fid}`, word = wordOf(r.m, fm, M);
     return {
-      key: `draw|${m.id}|${m.w}|${m.rr ? 1 : 0}|${g.st}`,
-      boards: { [key]: { kind: 'pad', mid: m.id } },
+      key: `draw|${fid}|${fm.w || ''}|${fm.rr ? 1 : 0}|${g.st}|${sent(r.f[other(M)]) ? 1 : 0}`,
+      boards: { [key]: { kind: 'pad', mid: fid } },
+      clock: { mine: true, fid, t0 },
       html: `${topHTML(g, s)}${inviteHTML(g, false)}
+        ${timerHTML(t0)}
         <div class="ds-word ${hideWord ? 'hide' : ''}">
           <button type="button" class="ds-word-t" data-peek aria-label="Cacher ou montrer le mot">
             <small>${th.e} ${esc(th.l)} · ton mot secret <span class="ds-eye">${hideWord ? '🙈' : '👁️'}</span></small><b>${esc(word)}</b></button>
-          <button type="button" class="ds-reroll" data-reroll ${m.rr ? 'disabled' : ''}><i>🎲</i><small>${m.rr ? 'Changé' : 'Changer'}</small></button>
+          <button type="button" class="ds-reroll" data-reroll ${fm.rr ? 'disabled' : ''}><i>🎲</i><small>${fm.rr ? 'Changé' : 'Changer'}</small></button>
         </div>
         ${slot(key)}
         <div class="ds-tools">
@@ -342,62 +392,83 @@ export function createDessin(api) {
           </div>
           <div class="ds-ink"><span>Encre</span><i><b></b></i></div>
         </div>
-        <button type="button" class="ds-go" data-send>Envoyer à ${esc(nameOf(s.gu))} ${ic('arrow')}</button>`,
-      mount() { paintTools(); padUI(); },
-    };
-  }
-
-  function waitDrawView(g, s, m) {
-    const th = m && themeOf(m.th), who = esc(nameOf(s.dr));
-    return {
-      key: `waitd|${g.id}|${s.n}|${m?.th || ''}|${g.st}`,
-      html: `${topHTML(g, s)}
-        <div class="ds-wait">
-          <div class="ds-easel">${SVG.easel}</div>
-          <b>${m ? `${who} dessine…` : `${who} choisit un thème…`}</b>
-          <small>${m ? `<span class="ds-chip">${th.e} ${esc(th.l)}</span> Prépare-toi à deviner !` : 'Tu devineras son dessin juste après.'}</small>
-        </div>
-        ${recapHTML(g, s)}`,
-    };
-  }
-  function recapHTML(g, s) {
-    if (!s.lastDone) return '';
-    const m = s.ms[s.lastDone - 1], p = pointsOf(m), th = themeOf(m.th);
-    return `<div class="ds-recap"><span>${th.e}</span><span class="ds-recap-t"><b>${esc(dec(m.w))}</b>
-      <small>Manche ${m.n} · ${m.st === 'ok' ? `trouvé au ${ord(m.t?.length || 1)} essai par ${esc(nameOf(m.gu))}` : `pas trouvé par ${esc(nameOf(m.gu))}`}</small></span>
-      ${[m.gu, m.dr].filter(w => p[w]).map(w => `<em class="av-${w}">+${p[w]}</em>`).join('')}</div>`;
-  }
-
-  function waitGuessView(g, s, m) {
-    const t = m.t || [], key = `view:${m.id}`, O = esc(nameOf(m.gu)), inv = g.st === 'invite';
-    const seen = triesSeen[m.id] ?? t.length;
-    return {
-      key: `waitg|${m.id}|${t.length}|${m.v ? 1 : 0}|${g.st}`,
-      boards: { [key]: { kind: 'view', d: m.d } },
-      html: `${topHTML(g, s)}${inviteHTML(g, true)}
-        ${inv ? '' : `<div class="ds-wait row"><span class="ds-think">🤔</span><span class="ds-inv-t"><b>${O} devine…</b>
-          <small>${m.v ? `${O} regarde ton dessin 👀` : `${O} a reçu une notification`}</small></span><span class="ds-wdots"><i></i><i></i><i></i></span></div>`}
-        ${slot(key)}
-        <div class="ds-secret"><small>Ton mot</small><b>${esc(dec(m.w))}</b></div>
-        <div class="ds-feed">${Array.from({ length: TRIES }, (_, i) => t[i]
-          ? `<span class="ds-miss ${i >= seen ? 'new' : ''}">✗ ${esc(t[i])}</span>`
-          : `<span class="ds-slot-try">Essai ${i + 1}</span>`).join('')}</div>`,
-      mount() { boards.get(key)?.show(); },
-      after() {
-        if (t.length > (triesSeen[m.id] ?? t.length)) haptic([6, 30, 6]);
-        triesSeen[m.id] = t.length;
+        <button type="button" class="ds-go" data-send>Envoyer à ${O} ${ic('arrow')}</button>
+        ${otherHTML(s)}`,
+      mount() {
+        paintTools(); padUI();
+        if (remaining(t0) <= 0) later(() => send(true), 0);   // chrono fini pendant que Duo était fermé
       },
     };
   }
 
-  function guessView(g, s, m) {
-    const t = m.t || [], word = dec(m.w), th = themeOf(m.th), key = `view:${m.id}`, left = TRIES - t.length;
+  function waitView(g, s, step) {
+    const M = me(), O = other(M), who = esc(nameOf(O)), r = s.r, fm = r.f[M], fo = r.f[O];
+    if (step === 'wait-guess') {
+      const t = fm.t || [], key = `view:${fm.id}`, seen = triesSeen[fm.id] ?? t.length;
+      return {
+        key: `waitg|${fm.id}|${t.length}|${fm.v ? 1 : 0}|${g.st}`,
+        boards: { [key]: { kind: 'view', d: fm.d } },
+        html: `${topHTML(g, s)}${inviteHTML(g, true)}
+          ${g.st === 'invite' ? '' : `<div class="ds-wait row"><span class="ds-think">🤔</span><span class="ds-inv-t"><b>${who} devine ton dessin…</b>
+            <small>${fm.v ? `${who} regarde ton dessin 👀` : `${who} a reçu une notification`}</small></span><span class="ds-wdots"><i></i><i></i><i></i></span></div>`}
+          ${slot(key)}
+          <div class="ds-secret"><small>Ton mot</small><b>${esc(wordOf(r.m, fm, M))}</b></div>
+          <div class="ds-feed">${Array.from({ length: TRIES }, (_, i) => t[i]
+            ? `<span class="ds-miss ${i >= seen ? 'new' : ''}">✗ ${esc(t[i])}</span>`
+            : `<span class="ds-slot-try">Essai ${i + 1}</span>`).join('')}</div>`,
+        mount() { boards.get(key)?.show(); },
+        after() {
+          if (t.length > (triesSeen[fm.id] ?? t.length)) haptic([6, 30, 6]);
+          triesSeen[fm.id] = t.length;
+        },
+      };
+    }
+    if (step === 'wait-draw') {
+      const th = themeOf(r.m.th), t0 = fo?.t0;
+      return {
+        key: `waitd|${g.id}|${s.n}|${t0 || 0}|${g.st}`,
+        clock: t0 ? { mine: false, fid: fo.id, t0 } : null,
+        html: `${topHTML(g, s)}${inviteHTML(g, true)}
+          <div class="ds-wait">
+            <div class="ds-easel">${SVG.easel}</div>
+            <b>${g.st === 'invite' ? `${who} n’a pas encore rejoint` : `${who} dessine encore…`}</b>
+            <small>${thChip(th)} Ton dessin est parti ✓</small>
+            ${t0 ? timerHTML(t0) : g.st === 'invite' ? '' : `<small>${who} n’a pas encore lancé son chrono</small>`}
+            <small class="ds-late">Son dessin arrive dès que ${who} rouvre Duo.</small>
+          </div>`,
+      };
+    }
     return {
-      key: `guess|${m.id}|${t.length}`,
-      boards: { [key]: { kind: 'view', d: m.d } },
+      key: `waitt|${g.id}|${s.n}`,
       html: `${topHTML(g, s)}
-        <div class="ds-ask"><span class="ds-chip th" style="--t1:${th.c1};--t2:${th.c2}">${th.e} ${esc(th.l)}</span><span class="ds-chip">${lettersIn(word)} lettres</span></div>
+        <div class="ds-wait">
+          <div class="ds-easel">${SVG.easel}</div>
+          <b>${who} choisit le thème…</b>
+          <small>Vous dessinerez ensuite en même temps, 1 minute chacun.</small>
+        </div>
+        ${recapHTML(g, s)}`,
+    };
+  }
+
+  function recapHTML(g, s) {
+    if (!s.lastDone) return '';
+    const r = s.rs[s.lastDone - 1], M = me(), O = other(M), th = themeOf(r.m.th);
+    const p = ['a', 'b'].reduce((acc, w) => { const x = pointsOf(r.f[w]); acc.a += x.a; acc.b += x.b; return acc; }, { a: 0, b: 0 });
+    return `<div class="ds-recap"><span>${th.e}</span><span class="ds-recap-t"><b>${esc(wordOf(r.m, r.f[M], M))} · ${esc(wordOf(r.m, r.f[O], O))}</b>
+      <small>Manche ${r.n} · ${p[M] ? `+${p[M]} pour toi` : 'aucun point pour toi'}, ${p[O] ? `+${p[O]}` : '0'} pour ${esc(nameOf(O))}</small></span>
+      ${[M, O].filter(w => p[w]).map(w => `<em class="av-${w}">+${p[w]}</em>`).join('')}</div>`;
+  }
+
+  function guessView(g, s) {
+    const M = me(), O = other(M), r = s.r, f = r.f[O], t = f.t || [], word = wordOf(r.m, f, O), th = themeOf(r.m.th);
+    const key = `view:${f.id}`, left = TRIES - t.length, empty = !decodeDrawing(f.d).length;
+    return {
+      key: `guess|${f.id}|${t.length}`,
+      boards: { [key]: { kind: 'view', d: f.d } },
+      html: `${topHTML(g, s)}
+        <div class="ds-ask">${thChip(th)}<span class="ds-chip">${lettersIn(word)} lettres</span><span class="ds-chip">par ${esc(nameOf(O))}</span></div>
         ${slot(key)}
+        ${empty ? `<p class="ds-note">😅 Feuille blanche : le chrono de ${esc(nameOf(O))} a filé avant le premier trait</p>` : ''}
         ${casesHTML(word, { hint: t.length >= 2 })}
         ${t.length >= 2 ? '<p class="ds-note">💡 Indice : la première lettre</p>' : ''}
         <div class="ds-feed">${t.map(x => `<span class="ds-miss">✗ ${esc(x)}</span>`).join('')}
@@ -406,7 +477,7 @@ export function createDessin(api) {
           <input class="field ds-in" data-keep="guess" maxlength="40" placeholder="${t.length ? 'Une autre idée ?' : 'Ta réponse…'}" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="send" aria-label="Ta réponse">
           <button class="ds-ok" aria-label="Valider">${ic('check')}</button>
         </form>
-        <p class="ds-note">Trouvé maintenant : <b>+${TRIES - t.length}</b> pour toi, <b>+1</b> pour ${esc(nameOf(m.dr))}</p>
+        <p class="ds-note">Trouvé maintenant : <b>+${TRIES - t.length}</b> pour toi, <b>+1</b> pour ${esc(nameOf(O))}</p>
         <button type="button" class="ds-giveup" data-giveup>Je donne ma langue au chat 🐱</button>`,
       mount() {
         const b = boards.get(key);
@@ -414,38 +485,44 @@ export function createDessin(api) {
         if (pendingWrong) { pendingWrong = false; const c = $('.ds-cases', root); if (c) shake(c); }
       },
       after() {
-        if (!m.v && !vSent.has(m.id)) {
-          vSent.add(m.id);
-          later(() => { const r = fresh(m.id); if (r && r.st === 'guess' && r.gu === me() && !r.v) store.upsert('games', { id: r.id, v: Date.now() }); }, 700);
+        if (!f.v && !vSent.has(f.id)) {
+          vSent.add(f.id);
+          later(() => { const x = fresh(f.id); if (x && x.st === 'guess' && x.gu === me() && !x.v) store.upsert('games', { id: x.id, v: Date.now() }); }, 700);
         }
       },
     };
   }
 
   function resultView(g, s, n) {
-    const m = s.ms[n - 1], ok = m.st === 'ok', iG = m.gu === me(), p = pointsOf(m), t = m.t || [], key = `view:${m.id}`;
-    const G = esc(nameOf(m.gu)), word = dec(m.w), last = n === s.R;
-    const title = ok ? (iG ? '🎉 Bien vu !' : `🎉 ${G} a trouvé !`)
-      : m.gaveUp ? (iG ? '🐱 Langue au chat' : `🐱 ${G} donne sa langue au chat`) : (iG ? '😶 Raté…' : `😶 ${G} n’a pas trouvé`);
-    const sub = ok ? `Au ${ord(t.length)} essai${m.near ? ' · petite faute pardonnée 😉' : ''}` : 'Le mot était :';
-    const nextDr = !last && drawerOf(g, n + 1);
-    const next = last ? 'Voir le résultat final 🏆' : nextDr === me() ? `🎨 À toi de dessiner · manche ${n + 1}/${s.R}` : `Continuer · ${esc(nameOf(nextDr))} dessine`;
-    const pts = [m.gu, m.dr].filter(w => p[w]);
+    const M = me(), O = other(M), r = s.rs[n - 1], last = n === s.R;
+    const fs = [r.f[M], r.f[O]], found = fs.filter(f => f.st === 'ok');
+    const p = fs.reduce((acc, f) => { const x = pointsOf(f); acc.a += x.a; acc.b += x.b; return acc; }, { a: 0, b: 0 });
+    const title = found.length === 2 ? '🎉 Deux sur deux !' : !found.length ? '😶 Personne n’a trouvé'
+      : found[0].gu === M ? '🎉 Tu as trouvé son dessin !' : `🎉 ${esc(nameOf(O))} a trouvé ton dessin !`;
+    const nextCh = !last && chooserOf(g, n + 1);
+    const next = last ? 'Voir le résultat final 🏆' : nextCh === M ? `🎨 À toi de choisir le thème · manche ${n + 1}/${s.R}` : `Continuer · ${esc(nameOf(O))} choisit le thème`;
+    const boardsSpec = {};
+    const cards = fs.map((f, i) => {
+      const key = `view:${f.id}`, t = f.t || [], ok = f.st === 'ok';
+      boardsSpec[key] = { kind: 'view', d: f.d };
+      return `<figure class="ds-rc ${ok ? 'ok' : 'ko'}" style="--i:${i}">${slot(key)}<figcaption>
+        <small>${f.dr === M ? 'Ton dessin' : `Dessin de ${esc(nameOf(O))}`}</small><b>${esc(wordOf(r.m, f, f.dr))}</b>
+        <em>${ok ? `✓ ${f.gu === M ? 'trouvé' : `trouvé par ${esc(nameOf(O))}`} au ${ord(t.length)} essai${f.near ? ' 😉' : ''}` : f.gaveUp ? '🐱 abandonné' : '✗ pas trouvé'}</em>
+      </figcaption></figure>`;
+    }).join('');
     return {
-      key: `res|${m.id}|${m.st}`,
-      boards: { [key]: { kind: 'view', d: m.d } },
+      key: `res|${g.id}|${n}`,
+      boards: boardsSpec,
       html: `${topHTML(g, s, n)}
-        <div class="ds-res ${ok ? 'win' : 'lose'}">
-          <div class="ds-res-h"><b>${title}</b><small>${sub}</small></div>
-          ${casesHTML(word, { show: true, flip: true })}
-          ${slot(key)}
-          ${t.length ? `<div class="ds-feed">${t.map((x, i) => `<span class="${ok && i === t.length - 1 ? 'ds-hit' : 'ds-miss'}">${ok && i === t.length - 1 ? '✓' : '✗'} ${esc(x)}</span>`).join('')}</div>` : ''}
-          <div class="ds-pts">${pts.length ? pts.map((w, i) => `<span class="ds-pt av-${w}" style="--k:${i}">+${p[w]} ${esc(nameOf(w))}</span>`).join('') : '<span class="ds-pt none">Aucun point cette fois</span>'}</div>
+        <div class="ds-res ${found.length ? 'win' : 'lose'}">
+          <div class="ds-res-h"><b>${title}</b><small>${themeOf(r.m.th).e} ${esc(themeOf(r.m.th).l)} · manche ${n}/${s.R}</small></div>
+          <div class="ds-rgrid">${cards}</div>
+          <div class="ds-pts">${[M, O].filter(w => p[w]).map((w, i) => `<span class="ds-pt av-${w}" style="--k:${i}">+${p[w]} ${esc(nameOf(w))}</span>`).join('') || '<span class="ds-pt none">Aucun point cette fois</span>'}</div>
         </div>
         <button type="button" class="ds-go" data-ack="${n}">${next}</button>`,
       mount() {
-        boards.get(key)?.show();
-        if (ok && !reducedMotion()) haptic(iG ? [10, 40, 10, 40, 24] : [8, 30, 8]);
+        for (const k of Object.keys(boardsSpec)) boards.get(k)?.show();
+        if (found.length && !reducedMotion()) haptic([10, 40, 10, 40, 24]);
       },
     };
   }
@@ -453,11 +530,11 @@ export function createDessin(api) {
   function finalView(g, s) {
     const M = me(), win = s.winner, sc = s.score;
     const boardsSpec = {};
-    const figs = s.ms.filter(Boolean).map((m, i) => {
-      const key = `thumb:${m.id}`, p = pointsOf(m), th = themeOf(m.th);
-      boardsSpec[key] = { kind: 'thumb', d: m.d };
-      return `<figure style="--i:${i}">${slot(key)}<figcaption><b>${th.e} ${esc(dec(m.w))}</b>
-        <small>✏️ ${esc(nameOf(m.dr))} · ${m.st === 'ok' ? `<span class="ok">trouvé +${p[m.gu]}</span>` : '<span class="ko">pas trouvé</span>'}</small></figcaption></figure>`;
+    const figs = s.rs.filter(r => r.m).flatMap(r => [r.f[M], r.f[other(M)]].filter(Boolean).map(f => ({ r, f }))).map(({ r, f }, i) => {
+      const key = `thumb:${f.id}`, p = pointsOf(f), th = themeOf(r.m.th);
+      boardsSpec[key] = { kind: 'thumb', d: f.d };
+      return `<figure style="--i:${i}">${slot(key)}<figcaption><b>${th.e} ${esc(wordOf(r.m, f, f.dr))}</b>
+        <small>✏️ ${esc(nameOf(f.dr))} · ${f.st === 'ok' ? `<span class="ok">trouvé +${p[f.gu]}</span>` : '<span class="ko">pas trouvé</span>'}</small></figcaption></figure>`;
     }).join('');
     return {
       key: `final|${g.id}`,
@@ -484,14 +561,15 @@ export function createDessin(api) {
   }
 
   /* ---------------------------------------------------------------- feuilles à dessin */
-  function draftOf(mid) {
-    if (!drafts.has(mid)) {
+  function draftOf(fid) {
+    if (!drafts.has(fid)) {
       const d = lsGet('draft', null);
-      drafts.set(mid, d && d.mid === mid ? decodeDrawing(d.d) : []);
+      drafts.set(fid, d && d.fid === fid ? decodeDrawing(d.d) : []);
     }
-    return drafts.get(mid);
+    return drafts.get(fid);
   }
-  const saveDraft = (mid, strokes) => lsSet('draft', { mid, d: encodeDrawing(strokes) });
+  // Le brouillon garde aussi l'heure de départ du chrono.
+  const saveDraft = (fid, strokes) => lsSet('draft', { fid, d: encodeDrawing(strokes), t0: fresh(fid)?.t0 || lsGet('draft', null)?.t0 || 0 });
 
   function makeBoard(key, spec) {
     const el = document.createElement('div');
@@ -515,6 +593,7 @@ export function createDessin(api) {
     };
     b.show = () => { if (!b.anim) { b.played = true; b.fit(); if (b.px) paintAll(b.ctx, b.strokes, b.px); toggleReplay(b, true); } };
     b.play = () => play(b);
+    b.flush = () => {};
     if (spec.kind === 'pad') bindPad(b);
     byEl.set(el, b);
     boards.set(key, b);
@@ -595,8 +674,9 @@ export function createDessin(api) {
     const cv = b.cv;
     let cur = null, pid = null;
     const q = e => { const r = cv.getBoundingClientRect(); return [clampQ((e.clientX - r.left) / r.width * 1000), clampQ((e.clientY - r.top) / r.height * 1000)]; };
+    const open = () => { const f = fresh(b.mid); return !!f?.t0 && !sent(f) && remaining(f.t0) > 0; };
     cv.addEventListener('pointerdown', e => {
-      if (pid !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (pid !== null || (e.pointerType === 'mouse' && e.button !== 0) || !open()) return;
       e.preventDefault();
       pid = e.pointerId;
       try { cv.setPointerCapture(pid); } catch { /* évènement simulé */ }
@@ -620,6 +700,8 @@ export function createDessin(api) {
       const st = cur; cur = null;
       if (st) endStroke(b, st);
     };
+    // Le chrono tombe à zéro en plein trait : on garde ce qui est déjà tracé.
+    b.flush = () => { if (cur) { const st = cur; cur = null; pid = null; endStroke(b, st); } };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
@@ -647,6 +729,7 @@ export function createDessin(api) {
     const u = $('[data-undo]', root); if (u) u.disabled = !b.strokes.length;
     const c = $('[data-clear]', root); if (c) c.disabled = !b.strokes.length;
     const go = $('[data-send]', root); if (go) go.classList.toggle('ready', b.strokes.some(st => st.c !== ERASER));
+    const rr = $('[data-reroll]', root); if (rr && b.strokes.length) rr.classList.add('locked');
   }
   function paintTools() {
     if (!root) return;
@@ -654,6 +737,27 @@ export function createDessin(api) {
     $$('[data-size]', root).forEach(x => x.classList.toggle('on', +x.dataset.size === tool.size));
     $('[data-eraser]', root)?.classList.toggle('on', tool.eraser);
     $('.ds-tools', root)?.style.setProperty('--cur', tool.eraser ? 'var(--muted)' : tool.color ? COLORS[tool.color] : 'var(--text)');
+  }
+
+  /* ---------------------------------------------------------------- chrono */
+  function tick() {
+    if (!root || !clock) return;
+    const rem = remaining(clock.t0), el = $('[data-clock]', root);
+    if (el) {
+      el.querySelector('span').textContent = rem > 0 ? fmt(rem) : 'Temps écoulé';
+      el.querySelector('b').style.width = `${rem / LIMIT_MS * 100}%`;
+      el.classList.toggle('warn', rem > 0 && rem <= 10000);
+      el.classList.toggle('over', rem <= 0);
+    }
+    if (!clock.mine) return;
+    const sec = Math.ceil(rem / 1000);
+    if (sec > 0 && sec <= 10 && warned[clock.fid] !== sec && (sec === 10 || sec <= 3)) { warned[clock.fid] = sec; haptic(sec === 10 ? [10, 40, 10] : 8); }
+    if (rem <= 0) send(true);
+  }
+  function setClock(c) {
+    clock = c || null;
+    if (clock && !tickT) tickT = setInterval(tick, 250);
+    if (!clock && tickT) { clearInterval(tickT); tickT = 0; }
   }
 
   /* ---------------------------------------------------------------- actions */
@@ -665,67 +769,85 @@ export function createDessin(api) {
 
   function chooseTheme(id) {
     const g = fresh(gid); if (!g) return;
-    const s = stateOf(g), th = themeOf(id);
-    if (s.over || s.m || s.dr !== me() || !th.w.length) return;
-    const word = pickWord(th, usedWords(g, s));
-    store.upsert('games', { id: midOf(g, s.n), kind: 'dessin-manche', g: g.id, n: s.n, dr: me(), gu: other(me()), th: id, w: enc(word), rr: 0, st: 'draw' });
-    remember(word); haptic(8); rerender();
+    const s = stateOf(g), th = themeOf(id), M = me();
+    if (s.over || s.r.m || s.ch !== M || !th.w.length) return;
+    const used = usedWords(s), w1 = pickWord(th, used), w2 = pickWord(th, [...used, w1]);
+    const words = Math.random() < .5 ? [w1, w2] : [w2, w1];
+    store.upsert('games', { id: midOf(g, s.n), kind: 'dessin-manche', g: g.id, n: s.n, ch: M, th: id, wa: enc(words[0]), wb: enc(words[1]) },
+      { notify: g.st === 'play' });
+    remember(w1, w2); haptic(8); rerender();
+  }
+  function startClock() {
+    const g = fresh(gid); if (!g) return;
+    const s = stateOf(g), M = me(), fid = fidOf(g, s.n, M);
+    if (!s.r.m || s.r.f[M]?.t0) return;
+    const t0 = Date.now();
+    store.upsert('games', { id: fid, kind: 'dessin-feuille', g: g.id, n: s.n, dr: M, gu: other(M), st: 'draw', t0 });
+    lsSet('draft', { fid, d: encodeDrawing(draftOf(fid)), t0 });
+    haptic([8, 40, 8]); rerender();
   }
   function reroll() {
     const g = fresh(gid); if (!g) return;
-    const s = stateOf(g), m = s.m;
-    if (!m || m.st !== 'draw' || m.dr !== me()) return;
-    if (m.rr) return toast('Tu as déjà changé de mot pour cette manche');
-    if (draftOf(m.id).length) { const p = $('.ds-paper.pad', root); if (p) shake(p); return toast('Efface ton dessin pour changer de mot'); }
-    const word = pickWord(themeOf(m.th), [...usedWords(g, s), dec(m.w)]);
-    store.upsert('games', { id: m.id, w: enc(word), rr: 1 });
+    const s = stateOf(g), M = me(), f = s.r.f[M];
+    if (!s.r.m || !f?.t0 || sent(f)) return;
+    if (f.rr) return toast('Tu as déjà changé de mot pour cette manche');
+    if (draftOf(f.id).length) { const p = $('.ds-paper.pad', root); if (p) shake(p); return toast('Change de mot avant ton premier trait'); }
+    const word = pickWord(themeOf(s.r.m.th), [...usedWords(s), wordOf(s.r.m, f, M)]);
+    store.upsert('games', { id: f.id, w: enc(word), rr: 1 });
     remember(word); haptic([6, 30, 6]); rerender();
   }
-  function send() {
+  /** Envoi du dessin ; `auto` = le chrono est à zéro (on envoie même une feuille vide). */
+  function send(auto = false) {
     const g = fresh(gid); if (!g) return;
-    const s = stateOf(g), m = s.m;
-    if (!m || m.st !== 'draw' || m.dr !== me()) return;
-    const strokes = draftOf(m.id);
-    if (!strokes.some(st => st.c !== ERASER)) { const p = $('.ds-paper.pad', root); if (p) shake(p); return toast('Dessine d’abord quelque chose ✏️'); }
-    const d = fitLimit(strokes);
-    if (d === null) return toast('Ton dessin est trop chargé, retire quelques traits');
-    store.upsert('games', { id: m.id, d, st: 'guess', sentAt: Date.now() }, { notify: true });
-    drafts.delete(m.id); lsSet('draft', null);
+    const s = stateOf(g), M = me(), f = s.r.f[M];
+    if (!s.r.m || !f?.t0 || sent(f) || sending.has(f.id)) return;
+    padBoard()?.flush();
+    const strokes = draftOf(f.id);
+    if (!auto && !strokes.some(st => st.c !== ERASER)) { const p = $('.ds-paper.pad', root); if (p) shake(p); return toast('Dessine d’abord quelque chose ✏️'); }
+    sending.add(f.id);
+    const d = fitLimit(strokes) ?? encodeDrawing([]);
+    store.upsert('games', { id: f.id, d, st: 'guess', sentAt: Date.now(), ...(auto ? { auto: 1 } : {}) }, { notify: g.st === 'play' });
+    drafts.delete(f.id); lsSet('draft', null);
     haptic([8, 40, 8]);
-    toast(g.st === 'invite' ? `Dessin prêt ! ${nameOf(s.gu)} le verra en rejoignant 🎨` : `Envoyé à ${nameOf(s.gu)} 🎨`);
+    toast(auto ? `⏱️ Temps écoulé ! Ton dessin part chez ${nameOf(other(M))}` : `Envoyé à ${nameOf(other(M))} 🎨`);
     rerender();
   }
-  /** Le devineur de la dernière manche termine la partie (lui seul écrit alors la partie). */
-  function finishIfOver(id) {
-    const g = fresh(id); if (!g || g.st === 'done' || g.st === 'no') return;
+  /**
+   * Clôture de la partie, écrite une seule fois : par celui qui termine la dernière devinette en voyant tout fini
+   * (`finisher`), ou sinon par `by` au rendu (les deux ont fini presque en même temps sans se voir).
+   */
+  function finishIfOver(id, finisher) {
+    const g = fresh(id); if (!g || g.st !== 'play') return;
     const s = stateOf(g);
-    if (s.cur || s.ms[s.R - 1]?.gu !== me()) return;
+    if (s.cur || (!finisher && g.by !== me())) return;
     store.upsert('games', { id: g.id, st: 'done', sc: s.score, win: s.winner || '', endAt: Date.now() }, { notify: true });
   }
+  function currentGuess() {
+    const g = fresh(gid); if (!g) return {};
+    const s = stateOf(g), f = s.r.m && s.r.f[other(me())];
+    return f && f.st === 'guess' && f.gu === me() ? { g, s, f } : {};
+  }
   function submitGuess(raw) {
-    const g = fresh(gid); if (!g) return;
-    const s = stateOf(g), m = s.m, input = $('[data-keep="guess"]', root);
-    if (!m || m.st !== 'guess' || m.gu !== me()) return;
-    const k = keyOf(raw), t = m.t || [];
+    const { g, f } = currentGuess(), input = $('[data-keep="guess"]', root);
+    if (!f) return;
+    const k = keyOf(raw), t = f.t || [];
     if (!k) { if (input) { shake(input); input.focus(); } return; }
     if (t.some(x => keyOf(x) === k)) { if (input) shake(input); return toast('Tu as déjà proposé ça 😉'); }
-    const verdict = judge(raw, dec(m.w)), nt = [...t, shown(raw).slice(0, 32) || '?'];
+    const verdict = judge(raw, wordOf(fresh(midOf(g, f.n)), f, f.dr)), nt = [...t, shown(raw).slice(0, 32) || '?'];
     const st = verdict ? 'ok' : nt.length >= TRIES ? 'ko' : 'guess';
     if (input) input.value = '';
-    const rec = { id: m.id, t: nt, st };
+    const rec = { id: f.id, t: nt, st };
     if (st !== 'guess') { rec.endAt = Date.now(); if (verdict === 'near') rec.near = 1; }
     store.upsert('games', rec);
-    if (st !== 'guess') finishIfOver(g.id);
+    if (st !== 'guess') finishIfOver(g.id, true);
     if (verdict) haptic([10, 40, 10, 40, 24]); else { haptic([14, 40, 14]); pendingWrong = st === 'guess'; }
     rerender();
   }
   function giveUp() {
-    const g = fresh(gid); if (!g) return;
-    const s = stateOf(g), m = s.m;
-    if (!m || m.st !== 'guess' || m.gu !== me()) return;
-    if (!twice('giveup', 'Touche encore pour abandonner cette manche')) return;
-    store.upsert('games', { id: m.id, st: 'ko', gaveUp: 1, endAt: Date.now() });
-    finishIfOver(g.id);
+    const { g, f } = currentGuess();
+    if (!f || !twice('giveup', 'Touche encore pour abandonner ce dessin')) return;
+    store.upsert('games', { id: f.id, st: 'ko', gaveUp: 1, endAt: Date.now() });
+    finishIfOver(g.id, true);
     haptic([14, 40, 14]); rerender();
   }
   function ackRound(n) {
@@ -738,9 +860,9 @@ export function createDessin(api) {
   function cancelGame() {
     const g = fresh(gid); if (!g || g.st !== 'invite' || g.by !== me()) return;
     if (!twice('cancel', 'Touche encore pour annuler la partie')) return;
-    for (let n = 1; n <= roundsOf(g); n++) if (fresh(midOf(g, n))) store.remove('games', midOf(g, n));
+    for (let n = 1; n <= roundsOf(g); n++) for (const id of [midOf(g, n), fidOf(g, n, 'a'), fidOf(g, n, 'b')]) if (fresh(id)) store.remove('games', id);
     store.remove('games', g.id);
-    const d = lsGet('draft', null); if (d && d.mid.startsWith(g.id + '|')) lsSet('draft', null);
+    const d = lsGet('draft', null); if (d && d.fid.startsWith(g.id + '|')) lsSet('draft', null);
     toast('Partie annulée');
     api.back();
   }
@@ -749,6 +871,7 @@ export function createDessin(api) {
     const t = e.target, hit = s => t.closest(s);
     let x;
     if ((x = hit('[data-pick]'))) return chooseTheme(x.dataset.pick);
+    if (hit('[data-start]')) return startClock();
     if ((x = hit('[data-color]'))) { tool.color = +x.dataset.color; tool.eraser = false; haptic(4); return paintTools(); }
     if ((x = hit('[data-size]'))) { tool.size = +x.dataset.size; haptic(4); return paintTools(); }
     if (hit('[data-eraser]')) { tool.eraser = !tool.eraser; haptic(4); return paintTools(); }
@@ -768,7 +891,7 @@ export function createDessin(api) {
       return;
     }
     if (hit('[data-reroll]')) return reroll();
-    if (hit('[data-send]')) return send();
+    if (hit('[data-send]')) return send(false);
     if ((x = hit('[data-replay]'))) { haptic(5); return byEl.get(x.closest('.ds-paper'))?.play(); }
     if (hit('[data-giveup]')) return giveUp();
     if ((x = hit('[data-ack]'))) return ackRound(+x.dataset.ack);
@@ -819,17 +942,20 @@ export function createDessin(api) {
         i.value = x.v;
         if (x.f) { i.focus({ preventScroll: true }); try { i.setSelectionRange(x.s, x.e); } catch { /* type sans sélection */ } }
       }
+      setClock(v.clock);
       v.mount?.();
     }
     v.after?.();
-    // Réparation : la dernière manche est finie mais la partie n'a pas été close (appli fermée entre-temps).
-    if (g.st === 'play') later(() => finishIfOver(g.id), 0);
+    // Réparation : tout est fini mais la partie n'est pas close (fins simultanées, ou appli fermée) → `by` la clôt.
+    if (g.st === 'play') later(() => finishIfOver(g.id, false), 0);
   }
 
   function cleanup() {
     for (const b of boards.values()) stopAnim(b);
     boards.clear();
+    drafts.clear();   // relu depuis le brouillon local à la réouverture
     ro?.disconnect(); ro = null;
+    setClock(null);
     if (root) { root.removeEventListener('click', onClick); root.removeEventListener('submit', onSubmit); }
     for (const t of timers) clearTimeout(t);
     timers.clear();
@@ -841,13 +967,13 @@ export function createDessin(api) {
     const to = other(me());
     let n = 4;
     openSheet(`<div class="sheet-head"><h3>Devine mon dessin</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
-      <p class="ds-lead">${av(to, 'mid')}<span>Chacun dessine à son tour, l’autre devine. Tu commences à dessiner, <b>${esc(nameOf(to))}</b> à deviner.</span></p>
+      <p class="ds-lead">${av(to, 'mid')}<span>Vous dessinez <b>en même temps</b>, puis chacun devine le dessin de l’autre. Tu choisis le premier thème, <b>${esc(nameOf(to))}</b> le suivant.</span></p>
       <div class="field-label">Nombre de manches</div>
-      <div class="ds-nb">${ROUNDS.map(k => `<button type="button" data-n="${k}" class="${k === n ? 'on' : ''}"><b>${k}</b><small>${k / 2} dessin${k > 2 ? 's' : ''}<br>chacun</small></button>`).join('')}</div>
+      <div class="ds-nb">${ROUNDS.map(k => `<button type="button" data-n="${k}" class="${k === n ? 'on' : ''}"><b>${k}</b><small>${k / 2} thème${k > 2 ? 's' : ''}<br>chacun</small></button>`).join('')}</div>
       <ul class="ds-rules">
-        <li><i>🎨</i><span>Choisis un thème, Duo te donne un mot à dessiner</span></li>
-        <li><i>✏️</i><span>${TRIES} essais pour deviner : <b>3</b>, <b>2</b> ou <b>1</b> point selon l’essai</span></li>
-        <li><i>🤝</i><span><b>+1</b> pour le dessinateur si son dessin est trouvé</span></li>
+        <li><i>🎨</i><span>À tour de rôle, l’un choisit le thème pour vous deux ; chacun reçoit un mot différent</span></li>
+        <li><i>⏱️</i><span><b>1 minute</b> pour dessiner, en même temps</span></li>
+        <li><i>✏️</i><span>${TRIES} essais pour deviner : <b>3</b>, <b>2</b> ou <b>1</b> point selon l’essai, <b>+1</b> au dessinateur si c’est trouvé</span></li>
       </ul>
       <div class="sheet-actions"><button class="btn primary ds-invite" data-go>🎨 Inviter ${esc(nameOf(to))}</button></div>`, {
       onMount(sheet, close) {

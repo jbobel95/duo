@@ -196,10 +196,9 @@
 .ds-note { margin: 0; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .ds-note b { color: var(--text); }
 .ds-feed { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.ds-miss, .ds-hit, .ds-slot-try, .ds-left { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; font-weight: 800; letter-spacing: .03em; }
+.ds-miss, .ds-slot-try, .ds-left { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; font-weight: 800; letter-spacing: .03em; }
 .ds-miss { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); text-decoration: line-through; text-decoration-thickness: 2px; }
 .ds-miss.new { animation: ds-pop .5s var(--spring) both; }
-.ds-hit { color: #fff; background: var(--good); animation: ds-pop .5s var(--spring) both; }
 .ds-slot-try { color: var(--faint); border: 1.5px dashed var(--line-2); }
 .ds-left { padding: 0 9px; font-size: 16px; background: var(--card-2); opacity: .55; }
 .ds-left.cur { opacity: 1; box-shadow: 0 0 0 2px var(--ds2); animation: ds-ping 1.8s infinite; }
@@ -253,6 +252,50 @@
 .ds-gallery figcaption small { font-size: 12px; font-weight: 650; color: var(--muted); }
 .ds-gallery .ok { color: var(--good); }
 .ds-gallery .ko { color: var(--bad); }
+
+/* ---------------------------------------------------------------- chrono */
+.ds-ready {
+  display: grid; justify-items: center; gap: 10px; padding: 22px 18px 20px; border-radius: var(--r-xl); text-align: center;
+  background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+.ds-ready h2 { margin: 4px 0 0; font-size: 22px; font-weight: 850; letter-spacing: -.025em; }
+.ds-ready p { margin: 0 0 6px; font-size: 14.5px; font-weight: 600; line-height: 1.4; color: var(--muted); text-wrap: balance; }
+.ds-ready-clock {
+  position: relative; width: 132px; height: 132px; margin: 6px 0 2px; border-radius: 50%; display: grid; place-content: center; gap: 2px; color: #fff;
+  background: var(--ds-grad); box-shadow: 0 20px 36px -18px var(--ds1), inset 0 -10px 22px rgba(0, 0, 0, .15); animation: ds-bob 3s ease-in-out infinite;
+}
+.ds-ready-clock::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 3px dashed rgba(255, 255, 255, .45); animation: ds-spin 12s linear infinite; }
+.ds-ready-clock b { font-size: 38px; font-weight: 900; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.ds-ready-clock small { font-size: 12.5px; font-weight: 750; opacity: .9; }
+.ds-by { font-size: 12.5px; font-weight: 650; color: var(--faint); }
+.ds-timer { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 18px; background: var(--item); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.ds-wait .ds-timer { width: min(260px, 100%); margin-top: 6px; box-shadow: none; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.ds-timer i { flex: 1; height: 10px; border-radius: 99px; overflow: hidden; background: var(--line-2); }
+.ds-timer b { display: block; height: 100%; border-radius: 99px; background: var(--ds-grad); transition: width .25s linear; }
+.ds-timer span { min-width: 54px; text-align: right; font-size: 20px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ds-timer.warn b { background: linear-gradient(90deg, #f43f5e, #f97316); }
+.ds-timer.warn span { color: var(--bad); animation: ds-tick 1s ease-in-out infinite; }
+.ds-timer.warn { border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+.ds-timer.over span { min-width: 0; font-size: 15px; color: var(--muted); animation: none; }
+@keyframes ds-tick { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } }
+.ds-late { display: none !important; }
+.ds-timer.over ~ .ds-late { display: flex !important; }
+.ds-other { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.ds-other b { color: var(--text); }
+.ds-other.ok b { color: var(--good); }
+.ds-other .avatar { width: 24px; height: 24px; font-size: 11px; }
+.ds-reroll.locked { opacity: .5; }
+
+/* ---------------------------------------------------------------- fin de manche : les deux dessins */
+.ds-rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ds-rc { margin: 0; display: grid; align-content: start; gap: 6px; animation: ds-rise .5s var(--ease) both; animation-delay: calc(.1s + var(--i) * 90ms); }
+.ds-rc .ds-paper { border-radius: 16px; }
+.ds-rc figcaption { display: grid; gap: 1px; padding: 0 2px; }
+.ds-rc figcaption small { font-size: 11.5px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.ds-rc figcaption b { font-size: 15px; font-weight: 900; letter-spacing: .05em; overflow-wrap: anywhere; }
+.ds-rc figcaption em { font-style: normal; font-size: 12.5px; font-weight: 750; }
+.ds-rc.ok em { color: var(--good); }
+.ds-rc.ko em { color: var(--bad); }
 
 /* ---------------------------------------------------------------- feuille d'invitation */
 .ds-lead { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font-size: 15px; line-height: 1.35; color: var(--muted); }
