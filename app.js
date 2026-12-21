@@ -436,9 +436,9 @@ const BASE_LISTS = [
   { id: 'todo', name: 'À faire', emoji: '✅', kind: 'todo' },
 ];
 const LIST_TYPES = [
-  { v: 'shop', emoji: '🛒', l: 'Courses', d: 'Quantités et panier', ph: 'Nom (ex. Delhaize, Ikea…)' },
-  { v: 'todo', emoji: '✅', l: 'À faire', d: 'Avec « pour qui »', ph: 'Nom (ex. Maison, Ce week-end…)' },
-  { v: 'free', emoji: '✨', l: 'Autre', d: 'Simple liste', ph: 'Nom (ex. Films, Valise…)' },
+  { v: 'shop', emoji: '🛒', l: 'Courses', d: 'Quantités et panier', ex: 'Delhaize, Ikea…' },
+  { v: 'todo', emoji: '✅', l: 'À faire', d: 'Avec « pour qui »', ex: 'Maison, Week-end…' },
+  { v: 'free', emoji: '✨', l: 'Autre', d: 'Simple liste', ex: 'Films, Valise…' },
 ];
 const LIST_EMOJIS = ['🛒', '✅', '✨', '🏠', '✈️', '🎁', '🎬', '🍽️', '🎉', '💊', '🐾', '🌱', '🔧', '📚', '💡', '💜'];
 const KINDS = {
@@ -711,7 +711,16 @@ function openTaskSheet(t) {
 }
 
 /** Créer une liste, ou modifier / supprimer une liste existante. */
+// Sans nom choisi, la liste s'appelle comme son type : « Courses », puis « Courses 2 »…
+function defaultName(kind, exceptId) {
+  const base = LIST_TYPES.find(t => t.v === kind).l;
+  const taken = new Set(shownLists().filter(x => x.id !== exceptId).map(x => x.name.toLowerCase()));
+  let name = base;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+  return name;
+}
 function openListSheet(l) {
+  const hint = k => `${defaultName(k, l?.id)} (ou ${LIST_TYPES.find(t => t.v === k).ex})`;
   let kind = l?.kind || 'shop';
   let emoji = l?.emoji || '🛒', picked = !!l; // l'icône suit le type tant qu'on n'en a pas choisi une
   const emojis = [...new Set([...(l ? [l.emoji] : []), ...LIST_EMOJIS])];
@@ -719,7 +728,8 @@ function openListSheet(l) {
     <div class="sheet-head"><h3>${l ? 'Modifier la liste' : 'Nouvelle liste'}</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
     ${l ? '' : `<div class="field-label" style="margin-top:4px">Quel type de liste ?</div>
     <div class="type-grid">${LIST_TYPES.map(t => `<button type="button" class="type-opt bb-${t.v} ${t.v === kind ? 'on' : ''}" data-type="${t.v}" aria-pressed="${t.v === kind}"><span class="bb-ico">${t.emoji}</span><b>${t.l}</b><small>${t.d}</small></button>`).join('')}</div>`}
-    <input class="field" id="lName" maxlength="24" aria-label="Nom de la liste" placeholder="${LIST_TYPES.find(t => t.v === kind).ph}" value="${esc(l?.name || '')}">
+    <div class="field-label">Nom (facultatif)</div>
+    <input class="field" id="lName" maxlength="24" aria-label="Nom de la liste, facultatif" placeholder="${esc(hint(kind))}" value="${esc(l?.name || '')}">
     <div class="field-label">Icône</div>
     <div class="emoji-grid">${emojis.map(e => `<button type="button" class="emoji-opt ${e === emoji ? 'on' : ''}" data-emoji="${esc(e)}">${esc(e)}</button>`).join('')}</div>
     <div class="sheet-actions">
@@ -738,16 +748,15 @@ function openListSheet(l) {
         const t = LIST_TYPES.find(x => x.v === b.dataset.type);
         kind = t.v; haptic(5);
         $$('.type-opt', sheet).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
-        inp.placeholder = t.ph;
+        inp.placeholder = hint(kind);
         if (!picked) { emoji = t.emoji; $$('.emoji-opt', sheet).forEach(x => x.classList.toggle('on', x.dataset.emoji === emoji)); }
       });
       const save = () => {
-        const name = cap(inp.value.trim().replace(/\s+/g, ' '));
-        if (!name) { shake(inp); inp.focus(); return; }
+        const name = cap(inp.value.trim().replace(/\s+/g, ' ')) || defaultName(kind, l?.id);
         const same = x => x.name.toLowerCase() === name.toLowerCase();
         if (shownLists().some(x => x.id !== l?.id && same(x))) { shake(inp); toast(`La liste « ${name} » existe déjà`); return; }
         // Recréer « À faire » après suppression : on réaffiche la liste d'origine
-        const id = l?.id || BASE_LISTS.find(b => same(b) && b.kind === kind)?.id || uid();
+        const id = l?.id || BASE_LISTS.find(b => same(b) && b.kind === kind && !shownLists().some(x => x.id === b.id))?.id || uid();
         store.upsert('lists', { id, name, emoji, kind, hidden: false });
         haptic([8, 40, 8]);
         close();
