@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONObject;
@@ -88,30 +89,43 @@ public class DuoWidget extends AppWidgetProvider {
         RemoteViews v = new RemoteViews(c.getPackageName(),
                 small ? R.layout.widget_small : large ? R.layout.widget_large : R.layout.widget_medium);
 
-        int n = d.todo.size();
-        v.setTextViewText(R.id.count, n == 0 ? "Tout est pris ✓" : n + (n > 1 ? " articles" : " article"));
-        // Place restante pour les articles : une ligne fait 18 dp
-        int room = Math.max(0, (h - (small ? 122 : large ? 186 : 92)) / 18);
-        boolean more = n > room;
-        int shown = more ? Math.max(0, room - 1) : n;
+        v.setTextViewText(R.id.quiz, small ? d.quizShort : d.quiz);
+        // Place restante pour les listes : une ligne fait 18 dp
+        int n = d.lists.size(), room = Math.max(0, (h - (small ? 97 : large ? 200 : 80)) / 18), shown = d.plan(room);
         v.removeAllViews(R.id.rows);
-        for (int i = 0; i < shown; i++) v.addView(R.id.rows, row(c, d.todo.get(i)));
-        if (more && room > 0) v.addView(R.id.rows, row(c, "+ " + (n - shown) + (n - shown > 1 ? " autres" : " autre")));
+        for (Data.Liste l : d.lists.subList(0, shown)) {
+            RemoteViews head = row(c, R.layout.widget_list, l.title + "  " + l.items.size());
+            head.setOnClickPendingIntent(R.id.row, open(c, l.link, 5));
+            v.addView(R.id.rows, head);
+            for (int k = 0; k < l.take; k++) v.addView(R.id.rows, row(c, R.layout.widget_row, l.items.get(k)));
+        }
+        if (n == 0) v.addView(R.id.rows, row(c, R.layout.widget_list, "Listes vides ✓"));
+        else if (n > shown && room > 0) v.addView(R.id.rows, row(c, R.layout.widget_row, "+ " + (n - shown) + (n - shown > 1 ? " autres listes" : " autre liste")));
 
         PendingIntent depenses = open(c, "#depenses", 3);
-        v.setOnClickPendingIntent(android.R.id.background, open(c, "#courses", 2));
+        v.setOnClickPendingIntent(android.R.id.background, open(c, "#nous", 2));
         v.setOnClickPendingIntent(R.id.refresh,
                 PendingIntent.getBroadcast(c, 4, new Intent(c, DuoWidget.class).setAction(REFRESH), FLAGS));
+        // Ce qu'on doit me rembourser d'abord ; ce que je dois seulement s'il y a quelque chose
+        boolean due = d.owesMe > 0 || d.iOwe == 0;
+        String dueLabel = d.owesMe > 0 ? d.other + " te doit" : "Comptes à zéro ✓", oweLabel = "Tu dois à " + d.other;
         if (small) {
-            v.setTextViewText(R.id.debt, d.iOwe > 0 ? "Tu dois " + Data.money(d.iOwe) + " à " + d.other
-                    : d.owesMe > 0 ? d.other + " te doit " + Data.money(d.owesMe) : "Comptes à zéro ✓");
-            v.setOnClickPendingIntent(R.id.debt, depenses);
-        } else {
-            v.setTextViewText(R.id.label_owe, "Tu dois à " + d.other);
-            v.setTextViewText(R.id.amount_owe, Data.money(d.iOwe));
-            v.setTextViewText(R.id.label_due, d.other + " te doit");
-            v.setTextViewText(R.id.amount_due, Data.money(d.owesMe));
+            v.setTextViewText(R.id.label_due, due ? dueLabel : oweLabel);
+            v.setTextViewText(R.id.amount_due, Data.money(due ? d.owesMe : d.iOwe));
             v.setOnClickPendingIntent(R.id.right, depenses);
+        } else {
+            boolean owe = d.iOwe > 0 && (!due || large || h >= 150); // deux montants seulement si la hauteur suffit
+            v.setViewVisibility(R.id.box_due, due ? View.VISIBLE : View.GONE);
+            v.setViewVisibility(R.id.box_owe, owe ? View.VISIBLE : View.GONE);
+            v.setTextViewText(R.id.label_due, dueLabel);
+            v.setTextViewText(R.id.amount_due, Data.money(d.owesMe));
+            v.setTextViewText(R.id.label_owe, oweLabel);
+            v.setTextViewText(R.id.amount_owe, Data.money(d.iOwe));
+            v.setOnClickPendingIntent(R.id.right, depenses);
+            if (large) {
+                v.setTextViewText(R.id.quiz_sub, d.quizSub);
+                v.setTextViewText(R.id.count, n == 0 ? "" : n > 1 ? n + " listes en cours" : "1 liste en cours");
+            }
             long at = p.getLong("at", 0);
             v.setTextViewText(R.id.status, err != null ? "⚠ " + err : at == 0 ? ""
                     : "à jour à " + new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(at)));
@@ -119,8 +133,8 @@ public class DuoWidget extends AppWidgetProvider {
         return v;
     }
 
-    private static RemoteViews row(Context c, String s) {
-        RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.widget_row);
+    private static RemoteViews row(Context c, int layout, String s) {
+        RemoteViews r = new RemoteViews(c.getPackageName(), layout);
         r.setTextViewText(R.id.row, s);
         return r;
     }

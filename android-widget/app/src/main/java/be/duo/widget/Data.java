@@ -22,7 +22,17 @@ import java.util.Locale;
 
 /** Lecture de data.json (jamais d'écriture) et résumé affiché par le widget. */
 final class Data {
-    final List<String> todo = new ArrayList<>();
+    /** Une liste où il reste quelque chose : titre, contenu et lien vers la liste dans Duo. */
+    static final class Liste {
+        String id, title, link;
+        int rank;
+        long createdAt;
+        final List<String> items = new ArrayList<>();
+        int take; // lignes de contenu affichées
+    }
+
+    final List<Liste> lists = new ArrayList<>();
+    String quiz = "", quizShort = "", quizSub = "";
     long iOwe, owesMe; // en centimes
     String other = "";
 
@@ -114,13 +124,8 @@ final class Data {
     static Data summary(JSONObject data, String me) {
         Data d = new Data();
         d.other = name(data, me.equals("a") ? "b" : "a");
-        List<JSONObject> items = live(data, "items");
-        Collections.sort(items, (x, y) -> Long.compare(y.optLong("createdAt"), x.optLong("createdAt")));
-        for (JSONObject i : items) {
-            if (i.optBoolean("done")) continue;
-            int q = i.optInt("qty", 1);
-            d.todo.add("• " + i.optString("name") + (q > 1 ? " ×" + q : ""));
-        }
+        d.lists.addAll(lists(data));
+        d.question(data, me);
         for (JSONObject x : live(data, "expenses")) {
             String split = x.optString("split");
             boolean settled = !x.isNull("settled") && !x.optString("settled").isEmpty();
@@ -131,6 +136,99 @@ final class Data {
             else d.iOwe += a;
         }
         return d;
+    }
+
+    /** Mêmes listes et même ordre que dans Duo, sans les listes vides. */
+    private static List<Liste> lists(JSONObject data) {
+        List<Liste> all = new ArrayList<>();
+        JSONObject saved = data.optJSONObject("lists");
+        if (saved == null) saved = new JSONObject();
+        String[][] base = {{"courses", "Courses", "🛒"}, {"todo", "À faire", "✅"}};
+        for (int i = 0; i < base.length; i++) {
+            JSONObject o = saved.optJSONObject(base[i][0]);
+            if (o != null && o.optBoolean("hidden")) continue;
+            Liste l = liste(base[i][0], o == null ? "" : o.optString("name"), base[i][1], o == null ? "" : o.optString("emoji"), base[i][2]);
+            l.rank = i;
+            all.add(l);
+        }
+        for (JSONObject o : live(data, "lists")) {
+            String id = o.optString("id"), kind = o.optString("kind");
+            if (id.isEmpty() || id.equals("courses") || id.equals("todo") || o.optBoolean("hidden")) continue;
+            Liste l = liste(id, o.optString("name"), "Liste", o.optString("emoji"), "📝");
+            l.rank = kind.equals("shop") ? 0 : kind.equals("todo") ? 1 : 2;
+            l.createdAt = o.optLong("createdAt", 1);
+            all.add(l);
+        }
+        Collections.sort(all, (x, y) -> x.rank != y.rank ? Integer.compare(x.rank, y.rank) : Long.compare(x.createdAt, y.createdAt));
+        List<JSONObject> items = live(data, "items"), tasks = live(data, "tasks");
+        java.util.Comparator<JSONObject> recent = (x, y) -> Long.compare(y.optLong("createdAt"), x.optLong("createdAt"));
+        Collections.sort(items, recent);
+        Collections.sort(tasks, recent);
+        List<Liste> out = new ArrayList<>();
+        for (Liste l : all) {
+            boolean courses = l.id.equals("courses");
+            for (JSONObject t : courses ? items : tasks) {
+                if (t.optBoolean("done") || (!courses && !l.id.equals(t.optString("list")))) continue;
+                int q = t.optInt("qty", 1);
+                l.items.add("• " + t.optString("name") + (q > 1 ? " ×" + q : ""));
+            }
+            if (!l.items.isEmpty()) out.add(l);
+        }
+        return out;
+    }
+
+    private static Liste liste(String id, String name, String defName, String emoji, String defEmoji) {
+        Liste l = new Liste();
+        l.id = id;
+        l.title = (emoji.isEmpty() ? defEmoji : emoji) + " " + (name.isEmpty() ? defName : name);
+        l.link = id.equals("courses") ? "#courses" : "#liste-" + android.net.Uri.encode(id);
+        return l;
+    }
+
+    /** Répartit la place : d'abord toutes les listes avec leur nombre, puis leur contenu. Renvoie le nombre de listes affichées. */
+    int plan(int room) {
+        for (Liste l : lists) l.take = 0;
+        if (lists.size() > room) return Math.max(0, room - 1);
+        int left = room - lists.size();
+        for (boolean moved = true; left > 0 && moved; ) {
+            moved = false;
+            for (Liste l : lists) {
+                if (left > 0 && l.take < l.items.size()) {
+                    l.take++;
+                    left--;
+                    moved = true;
+                }
+            }
+        }
+        return lists.size();
+    }
+
+    /** Question du jour : qui a répondu ? La réponse elle-même n'est jamais affichée. */
+    private void question(JSONObject data, String me) {
+        String day = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
+        JSONObject mine = answer(data, day, me), theirs = answer(data, day, me.equals("a") ? "b" : "a");
+        if (theirs != null && mine == null) {
+            quiz = "👀 " + other + " a répondu à la question du jour";
+            quizShort = "👀 " + other + " a répondu !";
+            quizSub = "Réponds pour voir sa réponse";
+        } else if (theirs != null) {
+            quiz = "💬 Vos deux réponses sont dévoilées";
+            quizShort = "💬 Réponses dévoilées";
+            quizSub = theirs.optString("q");
+        } else if (mine != null) {
+            quiz = "⏳ " + other + " n'a pas encore répondu";
+            quizShort = "⏳ " + other + " doit répondre";
+            quizSub = mine.optString("q");
+        } else {
+            quiz = "❓ La question du jour t'attend";
+            quizShort = "❓ Question du jour";
+            quizSub = "Réponds en premier";
+        }
+    }
+
+    private static JSONObject answer(JSONObject data, String day, String who) {
+        JSONObject all = data.optJSONObject("answers"), r = all == null ? null : all.optJSONObject(day + "|" + who);
+        return r == null || r.optBoolean("deleted") ? null : r;
     }
 
     static String money(long cents) {

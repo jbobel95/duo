@@ -1,6 +1,6 @@
 # Duo Widget (Samsung / Android)
 
-Petite app compagnon : un vrai widget avec les courses à acheter et les montants dus.
+Petite app compagnon : un vrai widget avec la question du jour, les listes en cours et les montants dus.
 Elle lit les données sans jamais les modifier et s'actualise environ toutes les 5 minutes quand le téléphone est utilisé (plus rarement en veille).
 
 ## Installation (sur le Samsung)
