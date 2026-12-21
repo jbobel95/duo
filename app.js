@@ -1,4 +1,5 @@
 import { store, uid, encodeCfg, decodeCfg, testRepo, normalizeRepo } from './sync.js';
+import { createNous } from './nous.js';
 
 /* ================================================================ outils */
 const $ = (s, r = document) => r.querySelector(s);
@@ -23,6 +24,7 @@ const timeAgo = t => {
 };
 
 const P = {
+  heart: '<path d="M12 20.3S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.9a4.6 4.6 0 0 1 8.5 2.4c0 6.1-8.5 11-8.5 11z"/>',
   list: '<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 6l1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5M3.5 18l1.3 1.3 2.5-2.5"/>',
   more: '<circle cx="5.5" cy="12" r=".9"/><circle cx="12" cy="12" r=".9"/><circle cx="18.5" cy="12" r=".9"/>',
   cart: '<path d="M3 4h2l2.3 10.6a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 1.9-1.5L20.5 8H6.1"/><circle cx="10" cy="20" r="1.2"/><circle cx="17" cy="20" r="1.2"/>',
@@ -384,7 +386,7 @@ document.addEventListener('click', e => {
 });
 
 /* ================================================================ en-tête & onglets */
-let tab = localStorage.getItem('duo:tab') === 'depenses' ? 'depenses' : 'courses';
+let tab = 'nous'; // l'app s'ouvre toujours sur « Nous »
 
 const STATUS = {
   ok: 'Synchronisé',
@@ -403,7 +405,7 @@ function renderHeader() {
   $('#eyebrow').hidden = !!L;
   $('#listBack').hidden = !L;
   $('#eyebrow').textContent = `${hello} ${nameOf(me())} 👋`;
-  $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : L ? L.name : 'Nos listes';
+  $('#pageTitle').textContent = tab === 'depenses' ? 'Dépenses' : tab === 'nous' ? `${nameOf('a')} & ${nameOf('b')}` : L ? L.name : 'Nos listes';
   const s = syncState();
   const btn = $('#syncBtn');
   btn.dataset.status = s;
@@ -413,7 +415,6 @@ function renderHeader() {
 
 function setTab(t, animate = true) {
   tab = t;
-  localStorage.setItem('duo:tab', t);
   $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   $('.tabbar').dataset.active = t;
   $$('.view').forEach(v => {
@@ -1049,7 +1050,7 @@ function openSettings() {
 
     <div class="group">
       <button class="btn ghost danger block" data-a="logout">Déconnecter ce téléphone</button>
-      <p class="foot">Duo v1.1 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v1.2 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </div>`;
 
   let off;
@@ -1430,13 +1431,18 @@ function announce(incoming) {
     const d = other(x.rec.payer);
     msgs.push(`${who} a noté : ${x.rec.title} · ${d === me() ? 'tu dois' : nameOf(d) + ' doit'} ${money(owedOf(x.rec))}`);
   }
+  msgs.push(...nous.messages(incoming, who));
   msgs.forEach((m, i) => setTimeout(() => toast(`🔔 ${m}`, { ms: 5000 }), i * 450));
   if (msgs.length) haptic([10, 60, 10]);
 }
 
 /* ================================================================ rendu global */
 let raf = 0, pendingData = false;
-function renderAll() { renderHeader(); renderCourses(); renderDepenses(); }
+const nous = createNous({
+  $, $$, esc, ic, av, me, other, nameOf, cap, openSheet, seg, bindSegs, toast, haptic, shake, confetti, todayISO, deviceId, reducedMotion,
+  goNous: () => { if (tab !== 'nous') setTab('nous'); },
+});
+function renderAll() { renderHeader(); renderCourses(); renderDepenses(); nous.render(); }
 function scheduleRender(reason) {
   if (reason === 'data') pendingData = true;
   if (raf) return;
@@ -1444,7 +1450,7 @@ function scheduleRender(reason) {
     raf = 0;
     if ($('#app').hidden) { pendingData = false; return; }
     renderHeader();
-    if (pendingData) { pendingData = false; renderCourses(); renderDepenses(); }
+    if (pendingData) { pendingData = false; renderCourses(); renderDepenses(); nous.render(); }
   });
 }
 
@@ -1606,10 +1612,16 @@ function init() {
   });
 
   // synchro au retour dans l'app / au retour du réseau
+  let hiddenAt = 0, openedAt = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync().then(refreshPush); renderHeader(); }
+    if (document.visibilityState === 'visible') { store.lastActivity = Date.now(); store.sync().then(refreshPush); renderHeader(); nous.render();
+      // Longue absence : on repart sur « Nous », sauf si une feuille est ouverte ou qu'une notification vient d'ouvrir une page
+      if (hiddenAt && Date.now() - hiddenAt > 10 * 60_000 && Date.now() - openedAt > 3000 && !$('#layer').children.length && !$('#addInput').value) { if (curList) goHome(); setTab('nous'); }
+      hiddenAt = 0; return;
+    }
+    hiddenAt = Date.now();
     // On quitte l'app : on envoie tout de suite ce qui attend, pour que l'autre reçoive sa notification
-    else if (store.dirty && store.synced) { clearTimeout(store.pushTimer); store.sync(); }
+    if (store.dirty && store.synced) { clearTimeout(store.pushTimer); store.sync(); }
   });
   window.addEventListener('online', () => store.sync());
   window.addEventListener('offline', () => store.synced && store.setStatus('offline'));
@@ -1629,6 +1641,7 @@ function init() {
     const t = hash.replace(/^.*#/, '');
     if (t === 'depenses') return { tab: 'depenses' };
     if (t === 'courses' || t === 'ajouter') return { tab: 'courses', list: 'courses', add: t === 'ajouter' };
+    if (t === 'nous') return { tab: 'nous' };
     if (t === 'maj') return { tab: 'courses', maj: true };
     if (t === 'reglages') return { tab: 'courses', settings: true };
     if (t.startsWith('liste-')) return { tab: 'courses', list: decodeURIComponent(t.slice(6)) };
@@ -1639,7 +1652,7 @@ function init() {
   if (first) {
     tab = first.tab; wantAdd = !!first.add;
     history.replaceState(null, '', location.pathname);
-  } else curList = history.state?.list || null; // rechargement de la page : on reste dans la liste
+  } else if (history.state?.list) { curList = history.state.list; tab = 'courses'; } // rechargement de la page : on reste dans la liste
   window.addEventListener('hashchange', () => {
     const t = location.hash ? target(location.hash) : null;
     if (!t || $('#app').hidden) return;
@@ -1652,6 +1665,7 @@ function init() {
   });
   navigator.serviceWorker?.addEventListener('message', e => {
     if (e.data?.type === 'open' && !$('#app').hidden) {
+      openedAt = Date.now();
       const t = target(e.data.url || '') || { tab: e.data.tab };
       if (t.maj) return updateNow();
       if (t.list) openList(t.list, false);

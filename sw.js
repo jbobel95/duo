@@ -3,13 +3,15 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v10';
+const CACHE = 'duo-v11';
 const SHELL = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './sync.js',
+  './nous.js',
+  './questions.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

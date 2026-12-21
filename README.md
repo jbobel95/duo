@@ -59,6 +59,13 @@ python -m http.server 5173
 
 Puis ouvrir <http://localhost:5173>. Le service worker met les fichiers en cache : après une modification, recharger deux fois, ou vider le cache du site.
 
+## Onglet « Nous »
+
+L'app s'ouvre toujours sur cet onglet (`nous.js`) : jours ensemble et comptes à rebours, envois (cœurs, prouts…) avec compteurs, question du jour.
+
+- Questions : `questions.js`, une par jour. Pour en ajouter, toujours **à la fin** de la liste.
+- Nouvel envoi : l'ajouter dans `POKES` de `nous.js` **et** dans `POKES` de `notify.mjs` (dépôt `duo-data`), sinon il n'y a pas de notification.
+
 ## Notifications
 
 Le dépôt privé `duo-data` contient les tâches GitHub qui envoient les notifications :

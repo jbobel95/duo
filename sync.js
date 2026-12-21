@@ -14,14 +14,15 @@ const TOMBSTONE_TTL = 30 * 24 * 3600 * 1000;
 const API = 'https://api.github.com';
 // items = articles de la liste « Courses » ; tasks = éléments de toutes les autres listes (champ `list`) ;
 // lists = listes créées ou personnalisées ; subs = abonnements aux notifications (un par téléphone)
-const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks'];
-const SILENT = ['subs', 'lists']; // ne déclenchent pas de notification chez l'autre
+// pokes, answers, dates : onglet « Nous » (voir nous.js)
+const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks', 'pokes', 'answers', 'dates'];
+const SILENT = ['subs', 'lists', 'pokes', 'dates']; // ne déclenchent pas de notification chez l'autre
 
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 export function emptyData() {
-  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {}, lists: {}, tasks: {} };
+  return { version: 1, meta: { names: { a: '', b: '' }, updatedAt: 0 }, items: {}, expenses: {}, subs: {}, lists: {}, tasks: {}, pokes: {}, answers: {}, dates: {} };
 }
 
 function readJSON(key) {
@@ -177,10 +178,10 @@ class Store {
   list(col) { return Object.values(this.data[col]).filter(r => !r.deleted); }
   get(col, id) { return this.data[col][id]; }
   // `eb` = « edited by » : qui a fait la dernière modification (pour prévenir l'autre).
-  upsert(col, rec) {
+  upsert(col, rec, { notify = false } = {}) {
     const now = Date.now();
     const prev = this.data[col][rec.id];
-    if (!SILENT.includes(col) && (!prev || prev.deleted)) this.notifyPending = true;
+    if (notify || (!SILENT.includes(col) && (!prev || prev.deleted))) this.notifyPending = true;
     this.data[col][rec.id] = { ...prev, ...rec, deleted: false, createdAt: prev?.createdAt ?? rec.createdAt ?? now, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }

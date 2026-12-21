@@ -40,7 +40,9 @@
     <div id="installSlot"></div>
 
     <main>
-      <section class="view" id="view-courses" data-view="courses">
+      <section class="view" id="view-nous" data-view="nous"></section>
+
+      <section class="view" id="view-courses" data-view="courses" hidden>
         <div class="bubbles" id="listHome"></div>
         <div id="listDetail" hidden>
         <div class="list-meta">
@@ -66,9 +68,10 @@
       </section>
     </main>
 
-    <nav class="tabbar" data-active="courses">
+    <nav class="tabbar" data-active="nous">
       <span class="tab-glider"></span>
-      <button class="tab active" data-tab="courses"><i data-ic="list"></i><span>Listes</span><b class="badge" id="badgeCourses"></b></button>
+      <button class="tab" data-tab="courses"><i data-ic="list"></i><span>Listes</span><b class="badge" id="badgeCourses"></b></button>
+      <button class="tab active" data-tab="nous"><i data-ic="heart"></i><span>Nous</span><b class="tab-dot" id="badgeNous" hidden></b></button>
       <button class="tab" data-tab="depenses"><i data-ic="wallet"></i><span>Dépenses</span></button>
     </nav>
   </div>
