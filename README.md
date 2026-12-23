@@ -67,9 +67,9 @@ Puis ouvrir <http://localhost:5173>. Le service worker met les fichiers en cache
 
 ## Onglet « Nous »
 
-L'app s'ouvre toujours sur cet onglet (`nous.js`) : jours ensemble et comptes à rebours, envois (cœurs, prouts…) avec compteurs, question du jour.
+L'app s'ouvre toujours sur cet onglet (`nous.js`) : jours ensemble et comptes à rebours, envois (cœurs, prouts…) avec compteurs, question du jour et « Tu préfères… ».
 
-- Questions : `questions.js`, une par jour. Pour en ajouter, toujours **à la fin** de la liste.
+- Questions : `questions.js`, une par jour. Pour en ajouter, toujours **à la fin** de la liste. Pareil pour les « Tu préfères… » (`PREFS`, une ligne = `premier choix | second choix`).
 - Nouvel envoi : l'ajouter dans `POKES` de `nous.js` **et** dans `POKES` de `notify.mjs` (dépôt `duo-data`), sinon il n'y a pas de notification.
 
 ## Onglet « Jeux »

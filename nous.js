@@ -1,12 +1,13 @@
-// nous.js — l'onglet « Nous » : jours ensemble et dates, envois (cœurs, prouts…) avec compteurs, question du jour.
+// nous.js — l'onglet « Nous » : jours ensemble et dates, envois (cœurs, prouts…) avec compteurs, question du jour et « Tu préfères… ».
 //
 // Données synchronisées :
 //   pokes   : un compteur par personne, type et téléphone (id « a|coeur|<téléphone> ») → { total, wk, wn }.
 //             On additionne les téléphones : deux envois simultanés ne s'écrasent jamais, et le fichier reste petit.
 //   answers : une réponse par jour et par personne (id « 2026-12-21|a »).
+//             « Tu préfères… » du jour : id « 2026-12-21|a|pref » → { kind: 'pref', day, who, o: [les deux choix], c: 0 | 1 }.
 //   dates   : comptes à rebours ; l'enregistrement « couple » contient la date de début.
 import { store, uid } from './sync.js';
-import { QUESTIONS, LAUNCH } from './questions.js';
+import { QUESTIONS, LAUNCH, PREFS, PREF_LAUNCH } from './questions.js';
 
 export const POKES = [
   { id: 'coeur', m: '💜', s: '✨', chip: 'Cœur', one: 'un cœur', many: 'cœurs', c1: '#7c5cff', c2: '#ff5c8a' },
@@ -259,7 +260,7 @@ export function createNous(ui) {
     while (answer(isoOf(d), 'a') && answer(isoOf(d), 'b')) { n++; d--; }
     return n;
   }
-  const waiting = () => { const d = todayISO(); return !answer(d, me()) && !!answer(d, other(me())); };
+  const waiting = () => { const d = todayISO(), o = other(me()); return (!answer(d, me()) && !!answer(d, o)) || (!pref(d, me()) && !!pref(d, o)); };
 
   function bubbles(day) {
     const m = answer(day, me()), o = other(me()), t = answer(day, o);
@@ -271,9 +272,47 @@ export function createNous(ui) {
       : `<button type="button" class="btn primary block q-go" data-answer="${day}">${t ? 'Répondre pour voir' : 'Répondre'}</button>`;
     return theirs + mine;
   }
+  /* ---- « Tu préfères… » : deux choix à toucher ; celui de l'autre n'apparaît qu'après le sien */
+  const pref = (day, who) => answer(day, `${who}|pref`);
+  function prefOf(day) {
+    const r = pref(day, 'a') || pref(day, 'b');
+    if (r?.o?.length === 2) return r.o; // déjà choisi : le dilemme reste le même, même si la liste change
+    const i = dayNum(day) - dayNum(PREF_LAUNCH);
+    return PREFS[((i % PREFS.length) + PREFS.length) % PREFS.length];
+  }
+  function prefHTML(day) {
+    const o = other(me()), m = pref(day, me()), t = pref(day, o), both = !!m && !!t, who = esc(nameOf(o));
+    const opt = i => {
+      const mine = m?.c === i, his = both && t.c === i; // tant que je n'ai pas choisi, le choix de l'autre n'est pas dans la page
+      return `<button type="button" class="tp-o o${i} ${mine ? 'on' : ''} ${m && !mine && !his ? 'off' : ''}" aria-pressed="${mine}" ${both ? 'disabled' : `data-pref="${i}" data-day="${day}"`}>
+        <span>${esc(prefOf(day)[i])}</span><i class="tp-who">${mine ? av(me()) : ''}${his ? av(o) : ''}</i></button>`;
+    };
+    const note = both ? (m.c === t.c ? '💜 Même choix ! Vous vous êtes bien trouvés' : `😏 Pas d'accord ! Il va falloir s'expliquer…`)
+      : m ? `🤫 ${who} n'a pas encore choisi` : t ? `👀 ${who} a choisi ! Touche ta réponse pour voir` : `Touche ta réponse : ${who} devra choisir pour la voir`;
+    return `<div class="tp-duo">${opt(0)}<b class="tp-ou">ou</b>${opt(1)}</div><p class="tp-note ${both ? 'both' : t && !m ? 'hey' : ''}">${note}</p>`;
+  }
+  let lastPref = null;
+  function paintPref() {
+    const day = todayISO(), both = !!pref(day, 'a') && !!pref(day, 'b'), box = $('#tpHalf');
+    const html = `<div class="card-head"><h2>Tu préfères…</h2></div>${prefHTML(day)}`, sig = html.replace(/svgav\d+/g, '');
+    if (box.dataset.sig !== sig) { box.innerHTML = html; box.dataset.sig = sig; }
+    const key = day + both;
+    if (lastPref && lastPref !== key && both) {
+      box.classList.remove('reveal'); void box.offsetWidth; box.classList.add('reveal');
+      if (!$('#view-nous').hidden && pref(day, 'a').c === pref(day, 'b').c) confetti();
+    }
+    lastPref = key;
+  }
+  function choosePref(b) {
+    const day = b.dataset.day, c = +b.dataset.pref;
+    if (pref(day, me()) && pref(day, other(me()))) return; // tout est dévoilé : on ne change plus d'avis
+    haptic([8, 30, 14]);
+    if (pref(day, me())?.c !== c) store.upsert('answers', { id: `${day}|${me()}|pref`, kind: 'pref', day, who: me(), o: prefOf(day), c });
+  }
+
   let lastBoth = null;
   function paintQuestion() {
-    const day = todayISO(), both = !!answer(day, 'a') && !!answer(day, 'b'), s = streak(), box = $('#qCard');
+    const day = todayISO(), both = !!answer(day, 'a') && !!answer(day, 'b'), s = streak(), box = $('#qHalf');
     const html = `<div class="card-head"><h2>Question du jour</h2>${s > 1 ? `<span class="streak">🔥 ${s} jours</span>` : ''}<button type="button" class="text-btn" data-history>Souvenirs</button></div>
       <p class="q-text">${esc(questionOf(day))}</p><div class="q-answers">${bubbles(day)}</div>`;
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
@@ -302,11 +341,12 @@ export function createNous(ui) {
     });
   }
   function openHistory() {
+    const has = d => answer(d, 'a') || answer(d, 'b'), hasPref = d => pref(d, 'a') || pref(d, 'b');
     const days = [...new Set(store.list('answers').map(a => a.day))].filter(d => d !== todayISO()).sort().reverse().slice(0, 90);
     openSheet(`<div class="sheet-head"><h3>Nos réponses</h3><button class="icon-btn sm" data-close aria-label="Fermer">${ic('close')}</button></div>
-      ${days.length ? days.map(d => `<div class="q-old"><span>${cap(new Date(d + 'T12:00').toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span><h4>${esc(questionOf(d))}</h4>${bubbles(d)}</div>`).join('')
+      ${days.length ? days.map(d => `<div class="q-old"><span>${cap(new Date(d + 'T12:00').toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span>${has(d) ? `<h4>${esc(questionOf(d))}</h4>${bubbles(d)}` : ''}${hasPref(d) ? `<h4>Tu préfères…</h4><div data-tp>${prefHTML(d)}</div>` : ''}</div>`).join('')
         : `<div class="empty"><span class="em">📖</span><h3>Encore vide</h3><p>Demain, vos réponses d'aujourd'hui seront ici.</p></div>`}`, {
-      onMount(sheet, close) { sheet.addEventListener('click', e => { const b = e.target.closest('[data-answer]'); if (b) { close(); openAnswer(b.dataset.answer); } }); },
+      onMount(sheet, close) { sheet.addEventListener('click', e => { const p = e.target.closest('[data-pref]'); if (p) { const box = p.closest('[data-tp]'), d = p.dataset.day; choosePref(p); box.innerHTML = prefHTML(d); return; } const b = e.target.closest('[data-answer]'); if (b) { close(); openAnswer(b.dataset.answer); } }); },
     });
   }
 
@@ -430,7 +470,7 @@ export function createNous(ui) {
         <div class="orb-label" id="orbLabel"></div>
         <div class="pk-chips">${POKES.map(p => `<button type="button" class="pk-chip" data-poke="${p.id}" style="--k1:${p.c1};--k2:${p.c2}"><span class="pk"><i>${p.m}</i><b>${p.s}</b></span><small>${p.chip}</small></button>`).join('')}</div>
       </div>
-      <div class="ncard question" id="qCard"></div>
+      <div class="ncard question" id="qCard"><div id="qHalf"></div><div class="tp" id="tpHalf"></div></div>
       <div class="ncard scores">
         <div class="card-head"><h2>Le grand match</h2></div>
         ${seg('period', [{ v: 'wk', l: 'Cette semaine' }, { v: 'total', l: 'Depuis toujours' }], period)}
@@ -447,6 +487,8 @@ export function createNous(ui) {
       if (e.target.closest('[data-couple]')) return openCouple();
       const d = e.target.closest('[data-date]');
       if (d) { haptic(5); return openDate(d.dataset.date ? store.get('dates', d.dataset.date) : null); }
+      const p = e.target.closest('[data-pref]');
+      if (p) return choosePref(p);
       const q = e.target.closest('[data-answer]');
       if (q) { haptic(5); return openAnswer(q.dataset.answer); }
       if (e.target.closest('[data-history]')) openHistory();
@@ -454,7 +496,7 @@ export function createNous(ui) {
   }
   function render() {
     if (!built) build();
-    paintTogether(); paintDates(); paintSender(); paintQuestion(); paintScores();
+    paintTogether(); paintDates(); paintSender(); paintQuestion(); paintPref(); paintScores();
     $('#badgeNous').hidden = !waiting();
     checkIncoming();
   }
@@ -464,7 +506,7 @@ export function createNous(ui) {
     const out = [];
     for (const { col, rec, prev } of incoming) {
       if (rec.deleted) continue;
-      if (col === 'answers' && !prev) out.push(`${who} a répondu à la question du jour`);
+      if (col === 'answers' && !prev) out.push(rec.kind === 'pref' ? `${who} a choisi son « Tu préfères… »` : `${who} a répondu à la question du jour`);
       if (col === 'dates' && !prev && rec.id !== 'couple') out.push(`${who} a ajouté ${rec.emoji} ${rec.title}`);
     }
     return out;
