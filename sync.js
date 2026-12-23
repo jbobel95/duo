@@ -18,6 +18,9 @@ const API = 'https://api.github.com';
 const COLS = ['items', 'expenses', 'subs', 'lists', 'tasks', 'pokes', 'answers', 'dates', 'games', 'msgs'];
 const SILENT = ['subs', 'lists', 'pokes', 'dates', 'games']; // les parties ne préviennent qu'aux moments choisis (invitation, fin…) // ne déclenchent pas de notification chez l'autre
 
+export const LIVE_COLS = ['games', 'msgs']; // envoyés aussi en direct, sans attendre GitHub (voir live.js)
+const LIVE_GRACE = 60_000; // reçu en direct : on laisse ce temps à l'autre pour l'enregistrer lui-même sur GitHub
+
 export const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -147,6 +150,8 @@ class Store {
     this.queue = Promise.resolve();
     this.pushTimer = null;
     this.notifyPending = localStorage.getItem(LS_NOTIF) === '1'; // un ajout mérite une notification chez l'autre
+    this.notifyLive = new Map(); // pareil pour les jeux : « col:id » → updatedAt, retiré si l'autre l'a déjà vu en direct
+    this.viaLive = new Map(); // reçu en direct : « col:id » → { u: updatedAt, at: heure d'arrivée }
     this.rev = 0; // +1 à chaque changement local : repère ce qui est modifié pendant un envoi
     this.lastActivity = Date.now(); // dernier changement (ici ou chez l'autre) : règle le rythme des vérifications
     this.rate = null; // { remaining, limit, reset } d'après les en-têtes GitHub
@@ -162,7 +167,7 @@ class Store {
   persist() {
     localStorage.setItem(LS_DATA, JSON.stringify(this.data));
     localStorage.setItem(LS_DIRTY, this.dirty ? '1' : '0');
-    localStorage.setItem(LS_NOTIF, this.notifyPending ? '1' : '0');
+    localStorage.setItem(LS_NOTIF, this.notifyPending || this.notifyLive.size ? '1' : '0');
   }
   saveCfg(cfg) {
     this.cfg = cfg;
@@ -183,7 +188,9 @@ class Store {
   upsert(col, rec, { notify = false } = {}) {
     const now = Date.now();
     const prev = this.data[col][rec.id];
-    if (notify || (!SILENT.includes(col) && (!prev || prev.deleted))) this.notifyPending = true;
+    if (notify || (!SILENT.includes(col) && (!prev || prev.deleted))) {
+      if (LIVE_COLS.includes(col)) this.notifyLive.set(`${col}:${rec.id}`, now); else this.notifyPending = true;
+    }
     this.data[col][rec.id] = { ...prev, ...rec, deleted: false, createdAt: prev?.createdAt ?? rec.createdAt ?? now, updatedAt: now, eb: this.cfg?.me };
     this.changed();
   }
@@ -208,6 +215,39 @@ class Store {
     if (!SILENT.includes(col)) this.notifyPending = true;
     for (const r of [].concat(recs)) this.data[col][r.id] = { ...r, deleted: false, updatedAt: now, eb: this.cfg?.me };
     this.changed();
+  }
+  /** Enregistrements arrivés en direct : le plus récent gagne, comme à la synchro. */
+  receive(recs) {
+    let any = false;
+    for (const [col, r] of recs) {
+      if (!LIVE_COLS.includes(col) || !r?.id) continue;
+      const l = this.data[col][r.id];
+      if (l && (r.updatedAt || 0) <= (l.updatedAt || 0)) continue;
+      this.data[col][r.id] = r;
+      this.viaLive.set(`${col}:${r.id}`, { u: r.updatedAt || 0, at: Date.now() });
+      any = true;
+    }
+    if (!any) return;
+    this.lastActivity = Date.now();
+    this.persist();
+    this.emit('data');
+  }
+  /** L'autre a reçu ces enregistrements avec Duo ouvert à l'écran : la notification est inutile. */
+  seen(list) {
+    for (const [key, u] of list) if ((this.notifyLive.get(key) || Infinity) <= u) this.notifyLive.delete(key);
+    this.persist();
+  }
+  /** Reste-t-il quelque chose à envoyer à GitHub ? Ce qui vient d'arriver en direct, c'est l'autre qui l'envoie. */
+  differs(merged, remote) {
+    if ((merged.meta?.updatedAt || 0) !== (remote.meta?.updatedAt || 0)) return true;
+    for (const c of COLS) for (const [id, r] of Object.entries(merged[c] || {})) {
+      const o = remote[c]?.[id], u = r.updatedAt || 0;
+      if (o && (o.updatedAt || 0) === u) continue;
+      const v = this.viaLive.get(`${c}:${id}`);
+      if (v && v.u === u && Date.now() - v.at < LIVE_GRACE) continue;
+      return true;
+    }
+    return false;
   }
   setMeta(patch) {
     this.data.meta = { ...this.data.meta, ...patch, updatedAt: Date.now() };
@@ -303,7 +343,7 @@ class Store {
     const before = signature(this.data);
     const merged = merge(this.data, remote);
     this.data = merged;
-    this.dirty = signature(merged) !== signature(remote);
+    this.dirty = this.differs(merged, remote);
     this.persist();
     if (signature(merged) !== before) { this.lastActivity = Date.now(); this.emit('data'); }
     if (incoming.length) this.emit('incoming', incoming);
@@ -315,8 +355,8 @@ class Store {
       prune(this.data);
       const who = this.data.meta.names?.[this.cfg.me] || 'Duo';
       // Un article ajouté pendant l'envoi doit rester « à envoyer » et garder sa notification
-      const rev = this.rev, notif = this.notifyPending;
-      this.notifyPending = false;
+      const rev = this.rev, notif = this.notifyPending || this.notifyLive.size > 0;
+      this.notifyPending = false; this.notifyLive.clear();
       const failed = () => { this.notifyPending ||= notif; };
       const body = {
         // « [notif] » : la tâche GitHub ne se lance que pour ces commits (économise les minutes gratuites)

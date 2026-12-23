@@ -410,7 +410,7 @@ export function createDessin(api) {
         boards: { [key]: { kind: 'view', d: fm.d } },
         html: `${topHTML(g, s)}${inviteHTML(g, true)}
           ${g.st === 'invite' ? '' : `<div class="ds-wait row"><span class="ds-think">🤔</span><span class="ds-inv-t"><b>${who} devine ton dessin…</b>
-            <small>${fm.v ? `${who} regarde ton dessin 👀` : `${who} a reçu une notification`}</small></span><span class="ds-wdots"><i></i><i></i><i></i></span></div>`}
+            <small>${fm.v ? `${who} regarde ton dessin 👀` : api.peer?.() ? `${who} a Duo ouvert` : `${who} a reçu une notification`}</small></span><span class="ds-wdots"><i></i><i></i><i></i></span></div>`}
           ${slot(key)}
           <div class="ds-secret"><small>Ton mot</small><b>${esc(wordOf(r.m, fm, M))}</b></div>
           <div class="ds-feed">${Array.from({ length: TRIES }, (_, i) => t[i]

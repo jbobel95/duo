@@ -1,6 +1,7 @@
 import { store, uid, encodeCfg, decodeCfg, testRepo, normalizeRepo } from './sync.js';
 import { createNous } from './nous.js';
 import { createJeux } from './jeux.js';
+import { createLive } from './live.js';
 
 /* ================================================================ outils */
 const $ = (s, r = document) => r.querySelector(s);
@@ -1106,7 +1107,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v1.9 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v2.0 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>
@@ -1607,9 +1608,10 @@ const nous = createNous({
   $, $$, esc, ic, av, me, other, nameOf, cap, openSheet, seg, bindSegs, toast, haptic, shake, confetti, todayISO, deviceId, reducedMotion,
   goNous: () => { if (tab !== 'nous') setTab('nous'); },
 });
+const live = createLive(store); // les jeux en direct entre les deux téléphones
 const jeux = createJeux({
   $, $$, esc, ic, av, me, other, nameOf, openSheet, toast, haptic, shake, confetti, reducedMotion,
-  tab: () => tab, goJeux: () => { if (tab !== 'jeux') setTab('jeux'); },
+  peer: () => live.peer(), tab: () => tab, goJeux: () => { if (tab !== 'jeux') setTab('jeux'); },
 });
 function renderAll() { renderHeader(); renderCourses(); renderDepenses(); nous.render(); jeux.render(); }
 function scheduleRender(reason) {
@@ -1779,6 +1781,7 @@ function init() {
   // store
   store.on((reason, payload) => {
     if (reason === 'incoming') return announce(payload);
+    if (reason === 'live') return $('#app').hidden || jeux.render(); // l'autre arrive ou s'en va : seul l'onglet Jeux change
     scheduleRender(reason);
     if (store.status === 'error' && store.error !== lastErr && !$('#app').hidden) toast(store.error, { ms: 6000 });
     lastErr = store.status === 'error' ? store.error : null;

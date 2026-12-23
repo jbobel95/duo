@@ -10,6 +10,7 @@
 //          → créée par celui qui choisit le mot (manches impaires : celui qui a invité) ; ensuite seul celui qui devine y écrit.
 //   Un point par manche : à celui qui devine s'il trouve, sinon à celui qui a choisi le mot.
 // Ainsi les deux n'écrivent jamais en même temps dans le même enregistrement (la fusion garde le plus récent).
+// Pays-ville : voir paysville.js (parties `kind: 'paysville'`, manches `paysville-manche`, feuilles `paysville-feuille`, avis `paysville-avis`).
 // Blocus : voir blocus.js (parties `kind: 'blocus'`, coups `blocus-coups`).
 // Bataille navale : voir bataille.js (parties `kind: 'bataille'`, flottes `bataille-flotte`, tirs `bataille-tirs`).
 // Devine mon dessin : voir dessin.js (parties `kind: 'dessin'`, manches `dessin-manche`, feuilles `dessin-feuille`) ; cet onglet l'affiche et le relie à la bulle.
@@ -18,6 +19,7 @@ import { store, uid } from './sync.js';
 import { createDessin, DESSIN } from './dessin.js';
 import { createBataille, BATAILLE } from './bataille.js';
 import { createBlocus, BLOCUS } from './blocus.js';
+import { createPaysville, PAYSVILLE } from './paysville.js';
 
 const MAX_ERR = 8;
 const KEYS = ['AZERTYUIOP', 'QSDFGHJKLM', 'WXCVBN'];
@@ -36,14 +38,16 @@ const SAY = {
   dessin: ["C'est quoi ça 😂", 'Joli ! 🎨', 'Un indice ? 🙏', 'Trop fort 😍', 'Picasso 👨‍🎨'],
   bataille: ['Raté ! 😜', 'Aïe 😱', 'Coulé 💥', 'Tu triches 🤨', 'Pitié 🙏'],
   blocus: ['Bien joué 👏', 'Tu me coinces 😤', 'Hop, bloqué 😈', 'Pas sympa 🙃', 'Ça chauffe 🔥'],
+  paysville: ['Ça existe pas ça 😂', 'Je sèche 😩', 'Trop facile 😎', 'Tu triches 🤨', 'Bien trouvé 👏'],
 };
 const GAMES = [
   { id: 'pendu', name: 'Pendu', d: 'Un mot à deviner, lettre par lettre', c1: '#7c5cff', c2: '#ff5c8a' },
   { ...DESSIN, e: '🎨' },
   { ...BATAILLE, e: '🚢' },
   { ...BLOCUS, e: '🧩' },
+  { ...PAYSVILLE, e: '🌍' },
 ];
-const KIND_NAME = { pendu: 'au Pendu', dessin: 'à Devine mon dessin', bataille: 'à la bataille navale', blocus: 'à Blocus' };
+const KIND_NAME = { pendu: 'au Pendu', dessin: 'à Devine mon dessin', bataille: 'à la bataille navale', blocus: 'à Blocus', paysville: 'à Pays-ville' };
 
 // Le mot n'est pas écrit en clair dans le fichier partagé (un simple coup d'œil ne le dévoile pas).
 const enc = s => btoa(unescape(encodeURIComponent(s))).split('').reverse().join('');
@@ -92,6 +96,7 @@ export function createJeux(ui) {
   let known = null, knownMsgs = null;
   const lastG = {}, lastSt = {}, lastDone = {}, lastLen = {};
   let shakeNext = false, dsOpen = null;
+  const alerts = []; // alertes « Rejoindre », « Jouer »… : elles s'effacent dès qu'on ouvre un match
   const api = { ...ui, store, uid, open: id => { ui.goJeux(); openGame(id); }, back: () => goHome() };
   const dessin = createDessin(api);
   /** Jeux qui dessinent eux-mêmes leur écran : cet onglet gère l'invitation, la barre du haut et la bulle. */
@@ -102,6 +107,8 @@ export function createJeux(ui) {
       rules: 'Chacun place sa flotte en secret, puis vous tirez chacun votre tour : touché, on rejoue. Le premier qui coule toute la flotte de l\'autre gagne la partie.' },
     blocus: { mod: createBlocus(api), e: '🧩', short: 'Blocus', unit: 'parties',
       rules: 'Chacun pose ses 21 pièces à son tour : elles doivent toucher les tiennes par un coin, jamais par un côté. Celui qui garde le moins de cases gagne la partie.' },
+    paysville: { mod: createPaysville(api), e: '🌍', short: 'Pays-ville', unit: 'manches',
+      rules: 'Chacun choisit la lettre et les thèmes à son tour. Vous remplissez votre feuille en même temps (2 minutes chacun), puis chacun vérifie les réponses de l\'autre.' },
   };
   const seen = JSON.parse(localStorage.getItem('duo:jx-seen') || '{}');
   const markSeen = id => { seen[id] = Date.now(); localStorage.setItem('duo:jx-seen', JSON.stringify(seen)); };
@@ -149,6 +156,7 @@ export function createJeux(ui) {
         const s = info(m), u = unread(m.id), x = EXT[m.kind];
         return `<button type="button" class="jx-live ${s.mine ? 'mine' : ''}" data-open="${esc(m.id)}"><span class="jx-live-art ${x ? 'ds' : ''}">${x ? x.e : MINI}</span><span class="jx-inv-t"><b>${x ? x.short : 'Pendu'} · Toi ${s.score[me()]} – ${s.score[other(me())]} ${esc(nameOf(other(me())))}</b><small>${esc(s.line)}</small></span>${u ? `<span class="jx-u">${u}</span>` : ''}${ic('chev')}</button>`;
       }).join('')}
+      ${ui.peer() ? `<div class="jx-here"><i></i>${esc(nameOf(other(me())))} est là : vous jouez en direct</div>` : ''}
       <div class="jx-h">Choisis un jeu</div>
       <div class="jx-grid">${GAMES.map(G => `<button type="button" class="jx-game" data-game="${G.id}" style="--k1:${G.c1};--k2:${G.c2}">
         <span class="jx-art">${G.e ? `<i>${G.e}</i>` : MINI}</span><b>${G.name}</b><small>${G.d}</small></button>`).join('')}</div>`;
@@ -158,7 +166,7 @@ export function createJeux(ui) {
   function dsBar(m) {
     const s = EXT[m.kind].mod.summary(m);
     const st = m.st === 'invite' ? 'Invitation' : m.st === 'no' ? 'Refusé' : s.done ? 'Terminé' : 'En cours'; // la manche est affichée par le jeu
-    return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge">${m.st === 'play' && !s.done ? '<i></i>' : ''}${st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>`;
+    return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge ${ui.peer() ? 'peer' : ''}">${m.st === 'play' && !s.done ? '<i></i>' : ''}${ui.peer() && st === 'En cours' ? 'En direct' : st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>`;
   }
   function paintDessin(m) {
     const x = EXT[m.kind];
@@ -190,7 +198,7 @@ export function createJeux(ui) {
       : !s.cur ? (s.setter === w ? 'choisit un mot' : 'attend') : r.by === w ? 'a choisi le mot' : 'devine';
     const st = m.st === 'invite' ? 'Invitation' : m.st === 'no' ? 'Refusé' : s.done ? 'Terminé' : `Manche ${s.n}/${s.N}`;
     const live = !!s.cur && m.st === 'play';
-    return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge">${live ? '<i></i>' : ''}${st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>
+    return `<div class="jx-bar"><button type="button" class="jx-back" data-back>${ic('back')}Jeux</button><span class="jx-bar-r"><span class="jx-badge ${ui.peer() ? 'peer' : ''}">${live ? '<i></i>' : ''}${st}</span>${m.st === 'no' ? '' : `<button type="button" class="jx-fab" data-chat aria-label="Discuter">💬<b class="jx-unread"></b></button>`}</span></div>
       <div class="jx-players">
         ${[m.by, m.to].map((w, i) => `<div class="jx-pl ${i ? 'right' : ''}" data-pl="${w}">${av(w, 'mid')}<span><b>${esc(nameOf(w))}</b><small>${role(w)}</small></span>${m.st === 'play' ? `<em class="jx-pts">${s.score[w]}</em>` : ''}</div>`).join('')}
       </div>
@@ -227,7 +235,7 @@ export function createJeux(ui) {
     if (m.st === 'invite') return board + (m.to === me()
       ? `<div class="jx-cta"><p><b>${esc(nameOf(m.by))}</b> te défie en <b>${s.N} manches</b> et a déjà choisi le premier mot. À chaque manche, vous échangez les rôles.</p>
         <button type="button" class="btn primary block" data-join>🎮 Rejoindre le match</button><button type="button" class="btn ghost block" data-decline>Pas maintenant</button></div>`
-      : `<div class="jx-cta wait"><p><span class="jx-dots"><i></i><i></i><i></i></span>En attente de <b>${esc(nameOf(m.to))}</b>… Une notification lui est partie.</p>
+      : `<div class="jx-cta wait"><p><span class="jx-dots"><i></i><i></i><i></i></span>En attente de <b>${esc(nameOf(m.to))}</b>… ${ui.peer() ? "L'invitation est déjà à son écran." : 'Une notification lui est partie.'}</p>
         <div class="jx-two"><button type="button" class="btn ghost sm" data-ping>🔔 Relancer</button><button type="button" class="btn ghost sm danger" data-cancel>Annuler le match</button></div></div>`);
     if (r.st === 'play') return board + `<div class="jx-kb ${iGuess ? '' : 'watch'}">${keys}</div>${iGuess ? '' : `<p class="jx-note">👀 Tu regardes ${esc(nameOf(r.to))} jouer en direct</p>`}`;
     // manche terminée
@@ -301,7 +309,7 @@ export function createJeux(ui) {
   }
 
   /* ================================================================ actions */
-  function openGame(id) { open = id; chatOpen = false; lastSig = ''; paint(); window.scrollTo({ top: 0 }); }
+  function openGame(id) { while (alerts.length) alerts.pop()(); open = id; chatOpen = false; lastSig = ''; paint(); window.scrollTo({ top: 0 }); }
   function guess(L) {
     const m = store.get('games', open), r = m && sum(m).cur;
     if (!r || m.st !== 'play' || r.to !== me() || (r.g || '').includes(L)) return;
@@ -430,6 +438,7 @@ export function createJeux(ui) {
 
   /* ================================================================ arrivées de l'autre */
   function incoming() {
+    const toast = (msg, o) => { const kill = ui.toast(msg, o); if (o?.action) alerts.push(kill); };
     const recs = store.list('games'), msgs = store.list('msgs'); // les données ne concernent que vous deux
     if (!known) {
       known = new Set(recs.map(r => r.id)); knownMsgs = new Set(msgs.map(x => x.id));
@@ -469,6 +478,13 @@ export function createJeux(ui) {
         }
       } else if (r.kind === 'blocus-coups') {
         if ((r.c || '').length > wasLen && r.nx === me() && !viewing) { haptic([10, 50, 10]); toast(r.fin ? `🧩 Partie ${r.n} terminée : à toi de commencer la suivante !` : `🧩 ${nameOf(r.w)} a joué : à toi !`, { action: 'Jouer', onAction: go, ms: 9000 }); }
+      } else if (r.kind?.startsWith('paysville-')) {
+        const g = store.get('games', r.g), x = g?.st === 'play' && !g.deleted && EXT.paysville.mod.summary(g);
+        if (!x?.mine || viewing) continue; // seulement si c'est encore à moi de jouer
+        const say = (n, msg, action) => { if (x.round.n === n) { haptic([10, 50, 10]); toast(msg, { action, onAction: go, ms: 9000 }); } };
+        if (r.kind === 'paysville-manche') { if (isNew && r.ch !== me()) say(r.n, `🌍 ${nameOf(r.ch)} a choisi la lettre : à toi de jouer !`, 'Jouer'); }
+        else if (r.kind === 'paysville-feuille') { if (was !== 'sent' && r.st === 'sent' && r.o && r.w !== me()) say(r.n, `📝 ${nameOf(r.w)} a rendu sa feuille : vérifie ses réponses !`, 'Vérifier'); }
+        else if (isNew && r.f && r.nx === me()) say(r.n + 1, `✅ ${nameOf(r.w)} a vérifié tes réponses : à toi de choisir la lettre !`, 'Jouer');
       } else if (r.kind !== 'pendu-manche') continue;
       else if (isNew && r.n > 1 && r.to === me()) { haptic([10, 50, 10]); if (!viewing) toast(`✏️ ${nameOf(r.by)} a choisi un mot : à toi de deviner !`, { action: 'Jouer', onAction: go, ms: 9000 }); }
       else if (was === 'play' && ended(r) && !viewing) toast(r.st === 'won' ? `😤 ${nameOf(r.to)} a trouvé ton mot` : `😈 ${nameOf(r.to)} n'a pas trouvé ton mot`, { action: 'Voir', onAction: go });
@@ -489,7 +505,7 @@ export function createJeux(ui) {
 
   function render() {
     if (!built) build();
-    const sig = JSON.stringify([open, store.list('games').map(r => [r.id, r.updatedAt]), store.list('msgs').length, store.data.meta.updatedAt]);
+    const sig = JSON.stringify([open, ui.peer(), store.list('games').map(r => [r.id, r.updatedAt]), store.list('msgs').length, store.data.meta.updatedAt]);
     if (sig !== lastSig) { lastSig = sig; paint(); }
     incoming();
     paintBadge();
