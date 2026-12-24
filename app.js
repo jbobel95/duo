@@ -1107,7 +1107,7 @@ function openSettings() {
       <div class="group"><h4>Apparence de l'app</h4>
         ${seg('theme', [{ v: 'auto', l: 'Auto' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }], theme)}
       </div>
-      <p class="foot">Duo v2.1 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
+      <p class="foot">Duo v2.2 · vos données vivent dans ${gh ? 'votre dépôt GitHub privé' : 'ce téléphone'}.</p>
     </section>
 
     <section class="set-page" data-page="vous" hidden>
@@ -1611,7 +1611,9 @@ const nous = createNous({
 const live = createLive(store); // les jeux en direct entre les deux téléphones
 const jeux = createJeux({
   $, $$, esc, ic, av, me, other, nameOf, openSheet, toast, haptic, shake, confetti, reducedMotion,
-  peer: () => live.peer(), tab: () => tab, goJeux: () => { if (tab !== 'jeux') setTab('jeux'); },
+  peer: () => live.peer(), fast: live.fast, presse: live.presse, onFast: live.onFast,
+  emoOf: w => { const A = avatarById(store.data.meta.avatars?.[w]); return A ? A.m || '🦖' : ''; }, // l'avatar en un emoji (jeux en 3D)
+  tab: () => tab, goJeux: () => { if (tab !== 'jeux') setTab('jeux'); },
 });
 function renderAll() { renderHeader(); renderCourses(); renderDepenses(); nous.render(); jeux.render(); }
 function scheduleRender(reason) {

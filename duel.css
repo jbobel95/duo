@@ -1,0 +1,49 @@
+/* =====================================================================
+   Écran de jeu à deux en temps réel (duel.js) — classes préfixées .du-
+   ===================================================================== */
+.du-on { overflow: hidden; }
+.du {
+  position: fixed; inset: 0; z-index: 50; overflow: hidden; background: #0b0a16; color: #fff;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none;
+  animation: du-in .35s var(--ease);
+}
+@keyframes du-in { from { opacity: 0; transform: scale(.96); } }
+.du-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.du-layer, .du-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.du-top { position: absolute; z-index: 3; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: calc(var(--sat) + 10px) 12px 0; pointer-events: none; }
+.du-top > .du-btn { pointer-events: auto; }
+.du-hud { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 800; }
+.du-btn { flex: none; width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center; font-size: 20px; color: #fff; background: rgba(12, 8, 28, .5); border: 1px solid rgba(255, 255, 255, .18); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.du-btn .ic { width: 20px; height: 20px; }
+.du-btn:active { transform: scale(.92); }
+.du-emos { position: absolute; z-index: 4; right: 12px; top: calc(var(--sat) + 60px); display: grid; gap: 6px; padding: 7px; border-radius: 20px; background: rgba(12, 8, 28, .72); }
+.du-emos[hidden], .du-panel[hidden], .du-joy[hidden] { display: none; }
+.du-emos button { width: 42px; height: 42px; font-size: 25px; border-radius: 14px; }
+.du-big { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; padding: 20px; pointer-events: none; }
+.du-big.wait, .du-big.pause { background: rgba(8, 5, 20, .5); }
+.du-big .btn { pointer-events: auto; }
+.du-n { font-size: 132px; font-weight: 900; letter-spacing: -.05em; line-height: 1; text-shadow: 0 6px 0 rgba(0, 0, 0, .25), 0 0 40px rgba(124, 92, 255, .8); animation: du-n 1s var(--spring) both; }
+.du-big.go .du-n { font-size: 92px; color: #ffe27a; }
+@keyframes du-n { from { transform: scale(2.4); opacity: 0; } 30%, 70% { transform: none; opacity: 1; } to { transform: scale(.8); opacity: 0; } }
+.du-panel { position: absolute; z-index: 5; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(8, 5, 20, .45); }
+.du-card {
+  width: min(340px, 100%); max-height: 78vh; display: grid; gap: 10px; justify-items: center; text-align: center; padding: 22px 20px; border-radius: 28px;
+  background: rgba(24, 18, 46, .9); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .8); animation: du-card .45s var(--spring);
+}
+@keyframes du-card { from { transform: translateY(30px) scale(.9); opacity: 0; } }
+.du-card b { font-size: 20px; font-weight: 850; letter-spacing: -.02em; }
+.du-card small { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .68); }
+.du-card .btn { margin-top: 4px; }
+.du-card .btn.ghost { color: #fff; background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .2); }
+.du-duo { display: flex; align-items: center; gap: 12px; }
+.du-duo i { width: 34px; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #7c5cff, #ff5c8a); animation: du-link 1.1s ease-in-out infinite alternate; }
+@keyframes du-link { from { transform: scaleX(.3); opacity: .4; } }
+.du-flash { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: clamp(34px, 12vw, 58px); font-weight: 900; letter-spacing: -.03em; line-height: 1.05; text-shadow: 0 5px 0 rgba(0, 0, 0, .25), 0 0 34px rgba(0, 0, 0, .5); animation: du-flash var(--ms, 1.1s) var(--ease) both; }
+@keyframes du-flash { from { transform: scale(.3) rotate(-6deg); opacity: 0; } 18% { transform: scale(1.12); opacity: 1; } 28%, 78% { transform: none; opacity: 1; } to { transform: translateY(-24px); opacity: 0; } }
+.du-e { position: absolute; bottom: 8%; font-size: 40px; }
+.du-joy { position: absolute; z-index: 2; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(255, 255, 255, .12); border: 2px solid rgba(255, 255, 255, .28); pointer-events: none; }
+.du-joy i { position: absolute; left: 32px; top: 32px; width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, .75); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+/* pastille de score, au choix des jeux */
+.du-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px; font-size: 17px; font-weight: 850; font-variant-numeric: tabular-nums; background: rgba(12, 8, 28, .55); border: 1px solid rgba(255, 255, 255, .16); }
+.du-pill.p-a { box-shadow: inset 0 0 0 2px #7c5cff; }
+.du-pill.p-b { box-shadow: inset 0 0 0 2px #ff5c8a; }

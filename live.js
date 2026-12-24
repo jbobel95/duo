@@ -10,6 +10,7 @@
 // Messages (déchiffrés), `w` = qui parle :
 //   { t: 'v', w, v: { 'col:id': updatedAt } }   voici ce que j'ai → l'autre répond avec ce qui me manque
 //   { t: 'r', w, i, r: [[col, enregistrement]] } nouveautés
+//   { t: 'f', w, … }                             positions des jeux en temps réel (duel.js) : ni gardées, ni confirmées
 //   { t: 'k', w, i }                              bien reçu (l'autre a Duo sous les yeux : pas besoin de notification)
 import { LIVE_COLS } from './sync.js';
 
@@ -24,8 +25,9 @@ const b64u = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+
 
 export function createLive(store) {
   let ws = null, conf = null, keys = null, peer = false, tries = 0, seq = 0;
-  let retry = null, ping = null, pong = null, flushT = null;
+  let retry = null, retryAt = 0, ping = null, pong = null, flushT = null, bornAt = 0;
   let out = Promise.resolve(), inn = Promise.resolve(); // un message à la fois, dans l'ordre
+  let onFast = null;         // qui reçoit les positions (duel.js)
   const waiting = new Map(); // n° d'envoi → [[clé, updatedAt]] pas encore confirmés
   const known = new Map();   // clé → updatedAt déjà envoyé ou reçu
   const me = () => store.cfg?.me;
@@ -57,9 +59,9 @@ export function createLive(store) {
       const k = await derive(want.k);
       if (conf !== id || ws || !wanted()) return;
       keys = k;
-      mine = ws = new WebSocket(`${want.u.replace(/\/+$/, '')}/salon/${k.room}`);
+      bornAt = Date.now(); mine = ws = new WebSocket(`${want.u.replace(/\/+$/, '')}/salon/${k.room}`);
     } catch (e) { console.warn('[duo] direct :', e); return; }
-    mine.onopen = () => { if (mine === ws) { ping = setInterval(beat, PING); } };
+    mine.onopen = () => { if (mine === ws) { ping = setInterval(() => { if (!pong) beat(); }, PING); } };
     mine.onmessage = e => { if (mine === ws) receive(mine, e.data); };
     mine.onclose = () => { if (mine === ws) { close(); again(); } };
   }
@@ -70,12 +72,19 @@ export function createLive(store) {
     try { old?.close(); } catch { /* déjà fermée */ }
     setPeer(false);
   }
-  function again() { clearTimeout(retry); retry = setTimeout(check, Math.min(30_000, 1000 * 2 ** tries++)); }
-  function beat() {
+  function again() { const ms = Math.min(30_000, 1000 * 2 ** tries++); clearTimeout(retry); retryAt = Date.now() + ms; retry = setTimeout(check, ms); }
+  function beat(wait = PONG) {
     if (ws?.readyState !== 1) return;
     ws.send('ping');
     clearTimeout(pong);
-    pong = setTimeout(() => { close(); again(); }, PONG); // connexion morte (changement de réseau…)
+    pong = setTimeout(() => { pong = null; close(); again(); }, wait); // connexion morte (changement de réseau…)
+  }
+  /** Un jeu en temps réel n'entend plus l'autre : vérifier la connexion tout de suite au lieu d'attendre le prochain ping. */
+  function presse() {
+    if (!wanted()) return;
+    if (ws?.readyState === 1) { if (!pong) beat(3000); }
+    else if (ws) { if (Date.now() - bornAt > 6000) { tries = 0; close(); check(); } } // ouverture qui n'aboutit pas
+    else if (retryAt - Date.now() > 2000) { tries = 0; again(); }
   }
 
   function send(msg) {
@@ -114,7 +123,7 @@ export function createLive(store) {
 
   function receive(from, data) {
     tries = 0;
-    if (data === 'pong') { clearTimeout(pong); return; }
+    if (data === 'pong') { clearTimeout(pong); pong = null; return; }
     if (typeof data !== 'string') return;
     if (data[0] === '{') { // compteur envoyé par le serveur
       if (JSON.parse(data).n > 1) hello(); else setPeer(false);
@@ -133,6 +142,9 @@ export function createLive(store) {
         store.receive(m.r);
         send({ t: 'k', i: m.i });
         setPeer(true);
+      } else if (m.t === 'f') {
+        setPeer(true);
+        onFast?.(m);
       } else if (m.t === 'k') {
         store.seen(waiting.get(m.i) || []);
         waiting.delete(m.i);
@@ -149,5 +161,11 @@ export function createLive(store) {
   window.addEventListener('online', () => { tries = 0; check(); });
   window.addEventListener('offline', check);
   check();
-  return { peer: () => peer, get state() { return ws ? ws.readyState : -1; } };
+  /** Envoi sans garantie, 30 fois par seconde : si le réseau prend du retard, on saute des images plutôt que de les empiler. */
+  let queued = 0; // positions en cours de chiffrement
+  function fast(msg) {
+    if (!peer || ws?.readyState !== 1 || ws.bufferedAmount > 16_000 || queued > 2) return;
+    queued++; send({ ...msg, t: 'f' }); out.then(() => queued--);
+  }
+  return { peer: () => peer, presse, fast, onFast: fn => { onFast = fn; }, get state() { return ws ? ws.readyState : -1; } };
 }

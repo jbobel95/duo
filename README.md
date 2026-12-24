@@ -23,6 +23,13 @@ Web app installable (PWA) pour iPhone et Samsung :
 | `bataille.js`, `bataille.css` | jeu « Bataille navale » |
 | `blocus.js`, `blocus.css` | jeu « Blocus » (règles de Blokus Duo) |
 | `paysville.js`, `paysville.css` | jeu « Pays-ville » (petit bac) |
+| `duel.js`, `duel.css` | jouer à deux en même temps : plein écran, horloge commune, départ synchronisé, positions en direct |
+| `gl3d.js` | petit moteur 3D maison (WebGL 2, sans dépendance) |
+| `air.js`, `air.css` | jeu « Air hockey » |
+| `course.js`, `course.css` | jeu « Course folle » |
+| `party.js`, `party.css`, `party-anim.js`, `party-heros.js` | jeu de plateau « Duo Party » : règles et écran, animations, 16 personnages |
+| `party-ile.js`, `party-espace*.js`, `party-maison*.js` | les trois cartes de la Duo Party : cases (`-plan`) et décor 3D, chargé seulement pour la carte choisie |
+| `minis.js`, `mini-*.js` | mini-jeux de la Duo Party (contrat en tête de `minis.js`) |
 | `sw.js` | service worker (ouverture instantanée, hors ligne) |
 | `manifest.webmanifest`, `icons/` | installation sur l'écran d'accueil |
 
@@ -78,6 +85,7 @@ On choisit un jeu, l'autre reçoit une invitation et rejoint le match. Chaque ma
 
 - Pendu (`jeux.js`), Devine mon dessin (`dessin.js`), Bataille navale (`bataille.js`), Blocus (`blocus.js`) et Pays-ville (`paysville.js`) : la structure des données est décrite en tête de chaque fichier. Chaque enregistrement n'est écrit que par une personne à la fois (la fusion garde le plus récent).
 - **En direct** : quand les deux ont Duo ouvert, `live.js` envoie `games` et `msgs` tout de suite par un petit serveur Cloudflare (dépôt privé `duo-relais`, mis en ligne à chaque envoi sur `main`). Les messages sont chiffrés, le serveur ne garde rien, et GitHub reste la sauvegarde. Réglage dans les données : `meta.live = { u: adresse, k: clé }` ; sans lui, ou si le serveur est en panne, tout passe par GitHub comme avant. Ce que l'autre a déjà vu en direct ne déclenche pas de notification.
+- **Temps réel** (Duo Party, Air hockey, Course folle) : les deux doivent avoir Duo ouvert. `duel.js` envoie les positions ~30 fois par seconde par le même relais, sans rien enregistrer ; seuls les résultats vont dans `games`.
 - Les notifications des jeux sont dans `notify.mjs` (dépôt `duo-data`). Les lettres et les essais ne préviennent pas l'autre, seulement les moments clés (invitation, à toi de jouer, fin de match, messages).
 
 ## Notifications
