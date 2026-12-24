@@ -1,7 +1,7 @@
 // party.js — « Duo Party » : jeu de plateau 3D à deux (et jusqu'à deux robots). On lance le dé, on avance sur l'île, on achète des étoiles, un mini-jeu finit chaque tour.
 //
 // Données (collection `games`). Règle : un enregistrement n'a jamais deux auteurs, et les robots n'écrivent rien.
-//   partie { id, kind: 'party', by, to, st: 'invite' | 'play' | 'no', rounds: 5 | 10 | 15 | 20, bots: 0..2, level: 0..2, mj: 'id,id…' (mini-jeux connus à la création), map: 'volcan' | 'espace' | 'maison' (absent ou inconnu : volcan) }
+//   partie { id, kind: 'party', by, to, st: 'invite' | 'play' | 'no', rounds: 5 | 10 | 15 | 20, bots: 0..2, level: 0..2, mj: 'id,id…' (mini-jeux connus à la création), map: 'volcan' | 'espace' | 'maison' (absent ou inconnu : volcan), v: 2 = cartes courtes (absent : les cartes de 95 cases d'avant, voir party-cases.js) }
 //   perso  { id: `${partie}|${w}|perso`, kind: 'party-perso', g, w, h: personnage }   le même pour les deux : celui de l'inviteur gagne, l'autre rechoisit
 //   jeu    { id: `${partie}|${w}|${tranche}`, kind: 'party-jeu', g, w, t: [...], m: [...] }   une tranche = 5 tours ; la tranche 0 contient aussi le tour 0 (dé de l'ordre)
 //            t : mes réponses de chaque tour à la suite, un caractère (0-9a-z) par question : objet, cible, coup de dé, chemin, achat…
@@ -12,30 +12,32 @@
 import { rng, clamp, lerp, ease, BOTS } from './duel.js';
 import { TEAM, skin } from './gl3d.js';
 import { MINIS, miniOf } from './minis.js';
-import { ILES } from './party-ile.js';
-import { plan as ESPACE } from './party-espace-plan.js';
-import { plan as MAISON } from './party-maison-plan.js';
+import { ILES, fin as ILE1, court as ILE2 } from './party-ile.js';
+import { ancienne } from './party-cases.js';
+import { plan as ESPACE, fin as ESPACE1 } from './party-espace-plan.js';
+import { plan as MAISON, fin as MAISON1 } from './party-maison-plan.js';
 import * as A from './party-anim.js';
 import { HEROS, drawHeros, poseVictoire, prepareHeros } from './party-heros.js';
 
 export const PARTY = { id: 'party', name: 'Duo Party', d: 'Plateau 3D, étoiles et mini-jeux', c1: '#8b5cf6', c2: '#ec4899' };
 const ROUNDS = [5, 10, 15, 20], LEVELS = ['Facile', 'Moyen', 'Difficile'], START = 10, START5 = 15, PRIX = 15, HAUSSE = 5, PREMIERE = 5; // une étoile coûte 15 pièces, puis 5 de plus tous les 5 tours ; en 5 tours, la toute première en coûte 5
 /* ---- cartes : le plan (cases, textes) est toujours là ; le décor n'est chargé qu'à l'ouverture d'une partie sur cette carte */
-const CARTES = new Map();
-/** Ajoute une carte. `charge(essai)` → promesse du module de décor ; `ile` si le décor est déjà là. */
-export function ajouteCarte(plan, charge, ile = null) {
+const CARTES = new Map(), ANCIENNES = new Map();
+/** Ajoute une carte. `charge(essai)` → promesse du module de décor ; `ile` si le décor est déjà là ; `fin` = la même carte avant sa version courte. */
+export function ajouteCarte(plan, charge, ile = null, fin = null) { if (fin) ANCIENNES.set(plan.id, carte({ ...plan, ...ancienne(fin) }, charge, ile, 1)); const C = carte(plan, charge, ile, 2); CARTES.set(plan.id, C); return C; }
+function carte(plan, charge, ile, v) {
   const SP = plan.spots; let dist = null;
-  const C = { plan, ile, N: plan.nodes, SP, BOUT: [].concat(SP.shop), RATON: [].concat(SP.voleur), BANQUE: [].concat(SP.banque),
+  const C = { v, plan, ile, N: plan.nodes, SP, BOUT: [].concat(SP.shop), RATON: [].concat(SP.voleur), BANQUE: [].concat(SP.banque),
     /** DIST[i][j] : nombre de cases à avancer pour aller de i à j ; calculé une seule fois par carte. */
     get DIST() { return dist ||= plan.nodes.map((_, i) => { const d = plan.nodes.map(() => 999); d[i] = 0; for (const q = [i]; q.length;) { const c = q.shift(); for (const x of plan.nodes[c].next) if (d[x] > d[c] + 1) { d[x] = d[c] + 1; q.push(x); } } return d; }); },
     async decor(essai = 0) { if (!C.ile) { const m = await Promise.race([charge(essai), new Promise((_, non) => { setTimeout(() => non(new Error('décor trop long à charger')), 25000); })]); C.ile = m.ILES[0]; } return C.ile; } };
-  CARTES.set(plan.id, C); return C;
+  return C;
 }
-ajouteCarte({ ...ILES[0], id: 'volcan', e: '🌋', phrase: 'Un volcan grognon et des ponts qui craquent' }, null, ILES[0]);
+ajouteCarte({ ...ILE2, e: '🌋', phrase: 'Un volcan grognon et des ponts qui craquent' }, null, ILES[0], ILE1);
 // au deuxième essai, une adresse différente : certains navigateurs gardent l'échec d'un import()
-ajouteCarte(ESPACE, k => import('./party-espace.js' + (k ? '?essai=' + k : '')));
-ajouteCarte(MAISON, k => import('./party-maison.js' + (k ? '?essai=' + k : '')));
-export const carteDe = g => CARTES.get(g?.map) || CARTES.get('volcan');
+ajouteCarte(ESPACE, k => import('./party-espace.js' + (k ? '?essai=' + k : '')), null, ESPACE1);
+ajouteCarte(MAISON, k => import('./party-maison.js' + (k ? '?essai=' + k : '')), null, MAISON1);
+export const carteDe = g => { const L = g?.v >= 2 ? CARTES : ANCIENNES; return L.get(g?.map) || L.get('volcan'); };
 export const cartes = () => [...CARTES.values()].map(c => c.plan);
 export const titre = g => `${carteDe(g).plan.e} ${carteDe(g).plan.name}`;
 /** Carte et robots, pour la personne invitée. */
@@ -73,9 +75,9 @@ const sid = (g, w) => `${g}|${w}|stop`;
 /** Tous les enregistrements possibles d'une partie (mémoire de l'onglet, effacement). */
 export const idsOf = g => { const L = [g.id]; for (const w of ['a', 'b']) { L.push(`${g.id}|${w}|perso`, sid(g.id, w)); for (let n = 1; n <= roundsOf(g); n += 5) L.push(jid(g.id, n, w)); } return L; };
 const pick = (o, r) => { let k = r * Object.values(o).reduce((a, b) => a + b, 0); for (const id in o) if ((k -= o[id]) < 0) return id; return Object.keys(o)[0]; };
-/** Où mettre l'étoile : parmi les emplacements à 12–22 cases de `from`, sinon le plus près possible de cette fourchette. */
-const PRES5 = [[6, 11], [5, 15]], PRES = [[12, 22], [9, 28], [6, 40], [0, 998]];
-const placeEtoile = ({ SP, DIST }, from, no, r, pres = PRES) => { for (const [a, b] of pres) { const L = SP.etoiles.filter(x => !no.includes(x) && DIST[from][x] >= a && DIST[from][x] <= b); if (L.length) return L[Math.floor(r * L.length)]; } return SP.etoiles[0]; };
+/** Où mettre l'étoile : à tant de cases de `from`, sinon le plus près possible de cette fourchette (partie rapide : plus près). Selon la version des cartes. */
+const LOIN = { 1: { p5: [[6, 11], [5, 15]], p: [[12, 22], [9, 28], [6, 40], [0, 998]], un: [12, 17], recul: 4 }, 2: { p5: [[4, 7], [3, 9]], p: [[7, 13], [5, 17], [3, 24], [0, 998]], un: [7, 10], recul: 3 } };
+const placeEtoile = ({ SP, DIST }, from, no, r, pres) => { for (const [a, b] of pres) { const L = SP.etoiles.filter(x => !no.includes(x) && DIST[from][x] >= a && DIST[from][x] <= b); if (L.length) return L[Math.floor(r * L.length)]; } return SP.etoiles[0]; };
 /**
  * Fin anticipée. Chacun n'écrit que `partie|lui|stop` = { v: 0 propose · 1 oui · -1 non, t: tour en cours chez lui, r: tour de la proposition à laquelle il répond }.
  * → { E: dernier tour joué, tot: fin avancée, de: qui attend une réponse, t: tour de sa proposition, non: qui s'est vu répondre non, pour ce tour-là }
@@ -161,7 +163,7 @@ export function simulate(g, get, score = botScore) {
     const v = parseInt(c, 36); return ok(v) ? v : def;
   }
   const target = (w, L, q) => L[L.length > 1 ? ask(w, 'cible', L.map(x => ({ w: x, pour: q }))) : 0];
-  const pres = R === 5 ? [...PRES5, ...PRES] : PRES; // partie rapide : étoile plus proche
+  const PR = LOIN[C.v], pres = R === 5 ? [...PR.p5, ...PR.p] : PR.p; // partie rapide : étoile plus proche
   const moveStar = from => { S.star = placeEtoile(C, from, [S.star, ...P.map(w => S.pos[w])], R_('etoile', nbStar++)(), pres); };
 
   /* ---- robots : la difficulté change la qualité des choix, jamais les dés */
@@ -215,11 +217,11 @@ export function simulate(g, get, score = botScore) {
   }
   function shop(w, c) {
     const r = R_('stock', n, w, c), stock = [], o = { ...DROP }; while (stock.length < 4) { const x = pick(o, r()); stock.push(x); delete o[x]; }
-    if (S.items[w].length > 2) return put('boutique', { w, full: 1 });
-    if (Math.min(...stock.map(x => OBJ[x].p)) > S.coins[w]) return put('boutique', { w, poor: 1 });
+    if (S.items[w].length > 2) return put('boutique', { w, stock, full: 1 });
+    if (Math.min(...stock.map(x => OBJ[x].p)) > S.coins[w]) return put('boutique', { w, stock, poor: 1 });
     const i = ask(w, 'boutique', [{}, ...stock.map(x => ({ id: x, p: OBJ[x].p, no: OBJ[x].p > S.coins[w] ? 1 : 0 }))]), it = stock[i - 1];
     if (it) { pay(w, -OBJ[it].p); S.items[w].push(it); }
-    put('boutique', { w, it: it || null });
+    put('boutique', { w, stock, it: it || null });
   }
   function thief(w, c) {
     const O = others(w), rich = O.filter(x => S.coins[x] > 0), has = O.filter(x => S.stars[x] > 0), a = S.coins[w] >= 5 && rich.length, b = S.coins[w] >= 50 && has.length;
@@ -281,7 +283,7 @@ export function simulate(g, get, score = botScore) {
     let i = r() < .5 ? 1 : 0, mv = {};
     if (e === 'volcan') { if (i) { const L = N.filter(c => c.k !== 'pass' && c.k !== 'depart' && c.id !== at && c.id !== S.star); mv = jump(w, L[Math.floor(r() * L.length)].id); } else for (const x of P) pay(x, x === w ? 10 : 4); }
     if (e === 'pont') { if (i) { pay(w, -5); mv = jump(w, SP.depart); } else pay(w, 8); }
-    if (e === 'vague') { if (i) mv = back(w, 4); else pay(w, 8); }
+    if (e === 'vague') { if (i) mv = back(w, PR.recul); else pay(w, 8); }
     if (e === 'tornade') { i = 1; const old = { ...S.pos }; P.forEach((x, j) => Object.assign(mv, jump(x, old[P[(j + 1) % P.length]]))); }
     put('event', { w, e, i, at, mv });
   }
@@ -339,7 +341,7 @@ export function simulate(g, get, score = botScore) {
 
   try {
     const choix = herosOf(g, get).miss; if (choix.length) throw { k: 'perso', n: 0, miss: choix };
-    S.star = placeEtoile(C, SP.depart, [], R_('etoile0')(), R === 5 ? pres : [[12, 17], ...PRES]); put('debut');
+    S.star = placeEtoile(C, SP.depart, [], R_('etoile0')(), R === 5 ? pres : [PR.un, ...PR.p]); put('debut');
     const miss = ['a', 'b'].filter(w => !lisC(get, id, 0, w)); if (miss.length) throw { k: 'ordre', n: 0, miss };
     const r0 = R_('ordre'), v = {}; for (const w of P) do v[w] = 1 + Math.floor(r0() * 10); while (P.some(x => x !== w && v[x] === v[w]));
     order = [...P].sort((x, y) => v[y] - v[x]); put('ordre', { v, order });
@@ -366,7 +368,7 @@ const BARON_T = { moins: ['💸', '−10'], moitie: ['✂️', 'Moitié'], donne
 const FINALE_T = { triple: ['✨', 'Cases ×3', 'Les cases bleues et rouges comptent triple'], solde: ['⭐', 'Soldes', 'Les étoiles ne coûtent plus que 10 pièces'], coup: ['🪙', '+15', '15 pièces de coup de pouce'], objets: ['🎁', 'Objets', 'Un objet pour tout le monde'], mini: ['🎮', 'Jeux ×2', 'Les mini-jeux rapportent le double'] };
 const EVENT_T = {
   volcan: ['🌋', ['Pluie d\'or !', '10 pièces pour qui l\'a déclenchée, 4 pour les autres'], ['Le volcan éternue !', 'Atterrissage surprise…']], pont: ['🌉', ['Un poisson généreux', 'Il rend 8 pièces perdues'], ['Le pont lâche !', '5 pièces à l\'eau, retour au départ']],
-  vague: ['🌊', ['Trésor de la marée', 'La vague apporte 8 pièces'], ['Grosse vague !', '4 cases en arrière']], tornade: ['🌪️', ['', ''], ['Tornade !', 'Tout le monde change de place']],
+  vague: ['🌊', ['Trésor de la marée', 'La vague apporte 8 pièces'], ['Grosse vague !', '3 cases en arrière']], tornade: ['🌪️', ['', ''], ['Tornade !', 'Tout le monde change de place']],
 };
 const fmt = x => String(Math.round(x * 10) / 10).replace('.', ',').replace('-', '−');
 const pl = (n, s) => `${n} ${s}${n > 1 ? 's' : ''}`;
@@ -400,7 +402,7 @@ function openBoard(api, gid, closed) {
   function recale(old) {
     const L = sim.log, k = idx + (co ? 1 : 0); if (!k || memeE(old[k - 1], L[k - 1])) return;
     let i = 0; while (i < idx && memeE(old[i], L[i])) i++;
-    co = null; pause = 0; phase = ''; fx.length = 0; scene = null; over = false; D.podium = D.de = D.nb = D.star = D.fl = D.ordre = D.lieu = null; for (const w of P) Object.assign(at[w], { busy: false, hide: false, jump: 0, goal: null }); say(); html('bas', ''); html('carte', ''); if (L.length) start(i);
+    co = null; pause = 0; phase = ''; fx.length = 0; scene = null; over = false; D.podium = D.de = D.nb = D.star = D.fl = D.ordre = D.lieu = D.shop = D.march = null; for (const w of P) Object.assign(at[w], { busy: false, hide: false, jump: 0, goal: null }); say(); html('bas', ''); html('carte', ''); if (L.length) start(i);
   }
   const refresh = () => { dirty = false; const g = G(); if (!g) return stage.close(); const old = sim?.log; sim = simulate(g, get); if (old && ready) recale(old); const { h } = herosOf(g, get); for (const w of P) if (h[w]) { if (D.roi[w] !== h[w]) { D.roi[w] = h[w]; skin[w] = (R, o) => drawHeros(R, h[w], o); } } };
   const cell = w => D.s.pos[w], mood = (w, m, s = 1.6) => { at[w].mood = m; at[w].moodT = T + s; }, act = (w, a, s = 1.4) => { at[w].act = a; at[w].actT = T + s; };
@@ -489,7 +491,7 @@ function openBoard(api, gid, closed) {
       const w = e.w, a = at[w]; if (D.de || active !== w) { suivre(w); D.de = null; }
       const p0 = [...a.p], A0 = ILE.pas(e.from, e.to, 0), A1 = ILE.pas(e.from, e.to, 1), dist = hyp(A1[0] - A0[0], A1[2] - A0[2]); D.s = { ...D.s, pos: { ...D.s.pos, [w]: e.to } }; D.nb = { w, n: e.left, t: T };
       const fin = e.left ? A1 : rest(w); a.busy = true; a.run = 1; let k0 = 0;
-      yield* anim((bot(w) ? .25 : .34) * Math.max(.55, 1 - Math.max(0, e.left - 3) * .09), u => { // les longs trajets filent, les dernières cases se savourent
+      yield* anim((bot(w) ? .25 : .34) * clamp(dist / 2.5, .9, 1.3) * Math.max(.55, 1 - Math.max(0, e.left - 3) * .09), u => { // les longs trajets filent, les dernières cases se savourent
         const z = A.saut(u, .42), k = lerp(u, z.k, .5), q = ILE.pas(e.from, e.to, k), np = [0, 1, 2].map(i => q[i] + (p0[i] - A0[i]) * (1 - k) + (fin[i] - A1[i]) * k);
         if (k > k0) a.goal = Math.atan2(fin[0] - p0[0], fin[2] - p0[2]); a.p = np; a.jump = z.jump; a.sq = z.sq; a.vy = z.vy; a.ph += (k - k0) * dist * 3.4; k0 = k;
       });
@@ -510,8 +512,15 @@ function openBoard(api, gid, closed) {
       yield* anim(A.DUREE.deplace * .8, x => { u = x; }); fx.splice(fx.indexOf(f), 1); D.star = null; voir(e); sfx('star'); yield .5; say();
     },
     * boutique(e) {
-      if (scene === sceneEtal) { D.etal.sel = e.it ? D.etal.items.indexOf(e.it) : -1; D.etal.mood = e.it ? 'content' : 'triste'; if (e.it) sfx('coin'); yield .7; scene = null; cut = true; }
-      at[e.w].run = 0; D.nb = null; D.march = e.it ? 'content' : 'triste'; if (e.it) { sfx('coin'); say(OBJ[e.it].e, V(e.w, 'achètes', 'achète') + ` : ${OBJ[e.it].n}`); add(1.1, () => A.drawObjet(R, { id: e.it, p: over_(e.w, 2.5), t: T })); mood(e.w, 'joie', 1.1); } else say('🏪', e.full ? 'Sac plein : 3 objets au plus' : e.poor ? 'Pas assez de pièces pour la boutique' : V(e.w, 'ne prends rien', 'ne prend rien')); voir(e); yield e.it ? 1.1 : .7; D.march = null; say(); },
+      const w = e.w, a = at[w], vite = bot(w); a.run = 0; D.nb = null;
+      if (!D.shop && e.it) { ouvre(w, e.stock.map(id => ({ id, p: OBJ[id].p }))); yield vite ? 1.25 : 1.6; } // le choix était déjà fait : on montre quand même l'étal
+      const S = D.shop; if (S) { S.sel = e.it ? S.items.findIndex(o => o.id === e.it) : -1; S.tc = T; }
+      D.march = e.it ? 'content' : 'triste';
+      if (e.it) {
+        sfx('coin'); say(OBJ[e.it].e, V(w, 'achètes', 'achète') + ` : ${OBJ[e.it].n}`); if (w === me) haptic(12); yield .9; voir(e); sfx('star'); act(w, 'porte', .8); mood(w, 'joie', 1.6); a.hop = T; if (w === me) haptic(18); yield A.DUREE.boutique - .85;
+      } else { say('🏪', e.full ? 'Sac plein : 3 objets au plus' : e.poor ? 'Pas assez de pièces pour la boutique' : V(w, 'ne prends rien', 'ne prend rien')); voir(e); yield .75; }
+      D.shop = null; D.march = null; a.goal = null; suivre(w); say();
+    },
     * voleur(e) {
       at[e.w].run = 0; D.nb = null; if (!e.q) { say('🦝', e.poor ? 'Le raton n\'a rien à voler' : V(e.w, 'laisses dormir le raton', 'laisse dormir le raton')); yield .7; return say(); }
       D.lieu = cell(e.w); D.raton = 'vole'; sfx('whoosh'); say('🦝', `Le raton file chez ${e.o === me ? 'toi' : nm(e.o)}…`); yield .7; suivre(e.o); mood(e.o, 'peur', 1); const p = at[e.o].p; add(1.2, () => A.drawVoleur(R, { p: [p[0] + .9, p[1], p[2] + .3], ry: -1, t: T, mood: 'vole', s: .8 })); yield .8;
@@ -522,7 +531,7 @@ function openBoard(api, gid, closed) {
     * cache(e) { voir(e); say('📦', e.star ? 'Une étoile cachée !!' : 'Un trésor caché !', e.star ? '' : '10 pièces'); sfx(e.star ? 'win' : 'star'); act(e.w, 'porte', 1.5); add(1.6, u => { A.drawObjet(R, { id: e.star ? 'etoile' : 'piece', p: over_(e.w, 2.3 + u * .4), t: T, s: 1.2 }); A.eclats(R, { p: over_(e.w, 2.3), k: Math.min(.99, u * 1.6) }); }); pieces(e); yield 1.7; say(); },
     * cadeau(e) { voir(e); if (e.it) { act(e.w, 'porte', 1.3); add(1.3, u => A.drawObjet(R, { id: e.it, p: over_(e.w, 2.5), t: T, s: Math.min(1.1, u * 7) })); say(OBJ[e.it].e, `${OBJ[e.it].n} !`, OBJ[e.it].d); sfx('star'); } else { say('🎁', 'Sac plein', '5 pièces à la place'); pieces(e); } yield 1.4; say(); },
     * event(e) {
-      const x = C.plan.textes?.[e.e] || EVENT_T[e.e], m = e.mv[e.w], d = ILE.dureeEvent?.[e.e] || 2.6; let u = 0; say(x[0], ...x[1 + e.i]); suivre(e.w, 1.15); sfx(e.e === 'volcan' ? 'boom' : 'whoosh');
+      const x = C.plan.textes?.[e.e] || EVENT_T[e.e], m = e.mv[e.w], d = ILE.dureeEvent?.[e.e] || 2.6; let u = 0; say(x[0], ...x[1 + e.i].map(s => (C.v === 1 ? s.replace('3 cases en', '4 cases en') : s))); suivre(e.w, 1.15); sfx(e.e === 'volcan' ? 'boom' : 'whoosh');
       const p = [...at[e.w].p], f = { t0: T, d: 99, f: () => ILE.playEvent(R, e.e, u, { p, to: m && N[m[1]].p, i: e.i, w: e.w, t: T }) }; fx.push(f);
       if (e.i) { yield* anim(d * .35, k => { u = k * .35; }); stage.shake(); let k0 = u; const g = voler(e.mv, d * .5, 6); for (let r = g.next(); !r.done; r = g.next()) { k0 += step / d; u = Math.min(.85, k0); yield r.value; } voir(e); pieces(e); yield* anim(d * .15, k => { u = .85 + k * .15; }); }
       else { yield* anim(d * .6, k => { u = k * .6; }); voir(e); pieces(e); yield* anim(d * .4, k => { u = .6 + k * .4; }); }
@@ -576,10 +585,10 @@ function openBoard(api, gid, closed) {
     haptic(8); sfx('tick'); joue(W.n, { c: c + i.toString(36) + more }); html('bas', ''); html('carte', ''); D.fl = null; phase = '';
   }
   /** Affiche la question en cours (une fois) ; rappelée quand la situation change. */
-  /** L'étal de la boutique, dans son propre décor (la personne regarde, les boutons sont dessous). */
-  function sceneEtal() {
-    const E = D.etal, k = Math.sin(T * .5) * .06; R.cam = { pos: [Math.sin(k) * 9.8, 62.4, Math.cos(k) * 9.8 + .4], look: [0, 59.7, 0], fov: 50, near: .5, far: 80 }; R.env = { ...ILE.env, bg: ['#ff9d6b', '#ffe6b8'], fog: '#ffe6b8', near: 40, far: 90, shadow: 5, at: [0, 61, 0] }; R.begin();
-    R.draw(R.disc, { p: [0, 60, 0], s: [9, 1, 9], c: '#ffd58c' }); A.drawEtal(R, { p: [0, 60, 0], t: T, items: E.items, sel: E.sel, mood: E.mood, talk: true }); R.end();
+  /** La boutique s'ouvre sur le plateau : la caméra glisse vers le marchand, qui sort ses objets un à un. */
+  function ouvre(w, items, bas = 0) {
+    const c = cell(w), m = ILE.cote(c).p, S = D.shop = { w, c, m, items, t0: T, tc: null, sel: -1, sons: 0 }; D.march = 'salut'; at[w].goal = clamp(Math.atan2(m[0] - at[w].p[0], m[2] - at[w].p[2]), -1.15, 1.15);
+    active = w; plan(() => A.camBoutique({ v: ILE.view(c), n: N[c].p, h: at[w].p, m, t: T - S.t0, bas: bas && S.tc == null }), .5);
   }
   function question(W) {
     const w = W.w, mine = w === me, q = W.q, O = W.opts; D.nb = null; at[w].run = 0; if (q !== 'route') at[w].goal = null;
@@ -589,7 +598,7 @@ function openBoard(api, gid, closed) {
     if (q === 'numero') de(w, 'pipe', [], 1);
     if (q === 'route') { const a = N[cell(w)].p; D.fl = O.map(o => { const b = N[o.to].p; return { p: [lerp(a[0], b[0], .62), lerp(a[1], b[1], .62), lerp(a[2], b[2], .62)], dir: Math.atan2(b[0] - a[0], b[2] - a[2]), o }; }); }
     if (q === 'case') { D.fl = O.map(o => ({ p: N[o.c].p, c: o.c, o })); if (mine) { const c = O[Math.min(4, O.length - 1)].c; plan(() => { const v = ILE.view(c), n = N[c].p; return { ...v, pos: v.pos.map((x, i) => n[i] + (x - n[i]) * 1.55) }; }, .4); } }
-    if (q === 'boutique') { D.etal = { items: O.slice(1).map(o => o.id), sel: -1, mood: 'salut' }; scene = sceneEtal; } if (q === 'voleur') D.raton = 'content';
+    if (q === 'boutique') ouvre(w, O.slice(1), mine); if (q === 'voleur') D.raton = 'content';
     if (!mine) return html('bas', `<div class="pt-att">${face(w)}<span>${esc(nm(w))} ${DEPUIS[q]}<i class="pt-pts"></i></span></div>`);
     const btn = (i, h, c = '') => `<button type="button" class="pt-b ${c}" data-rep="${i}" ${O[i].no ? 'disabled' : ''}>${h}</button>`, titre = (t, s = '') => `<div class="pt-t"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>`;
     const it = (i, x, p) => btn(i, `<i>${OBJ[x].e}</i><b>${OBJ[x].n}</b><small>${esc(OBJ[x].d)}</small>${p ? `<em>${p}${coin}</em>` : ''}`, 'obj');
@@ -739,7 +748,7 @@ function openBoard(api, gid, closed) {
       if (sim.log.length - idx > 260) start(sim.log.length - 1);
       cur = sim.log[idx]; if (phase) { phase = ''; html('bas', ''); html('carte', ''); say(); D.fl = null; if (scene === scenePerso) { scene = null; cut = true; } }
       if (cur.t !== 'pas' && cur.t !== 'de' && cur.t !== 'joueur' && cur.t !== 'objet' && D.de && cur.t !== 'paire') D.de = null;
-      if (cur.t === 'joueur') { D.march = D.raton = D.lieu = null; } if (['tour', 'mini', 'bonus', 'fin'].includes(cur.t) || (cur.t === 'joueur' && !bot(cur.w))) rush = false;
+      if (cur.t === 'joueur') { D.march = D.raton = D.lieu = D.shop = null; } if (['tour', 'mini', 'bonus', 'fin'].includes(cur.t) || (cur.t === 'joueur' && !bot(cur.w))) rush = false;
       co = JEU[cur.t] ? JEU[cur.t](cur) : null; pause = 0;
     }
     const robot = cur.w && bot(cur.w) && cur.t !== 'finale'; speed = robot ? (rush ? 7 : 1.35) : 1; $('.pt-pass').hidden = !robot || rush;
@@ -776,6 +785,7 @@ function openBoard(api, gid, closed) {
       if (o) A.drawDe(R, { p: over_(w, 2.75 - a.jump), t: T + i, n: o.v[w] ?? null, hit: o.t[w] ? T - o.t[w] : null, max: 10 });
     });
     const d = D.de; if (d) { const one = d.n.length === 1; A.drawDe(R, { p: [at[d.w].p[0], at[d.w].p[1] + 2.9, at[d.w].p[2]], t: T, kind: d.kind, n: one ? d.n[0] : d.n, hit: one ? (d.hit[0] == null ? null : T - d.hit[0]) : d.hit.map(h => (h == null ? null : T - h)), max: d.kind === 'tortue' ? 3 : 10 }); }
+    const S = D.shop; if (S) { const k = clamp(Math.floor((T - S.t0 - .35) / .16) + 1, 0, S.items.length); if (k > S.sons) { S.sons = k; sfx('jump', .45); } if (D.march === 'salut' && T - S.t0 > 1.7) D.march = 'parle'; A.drawBoutique(R, { t: T, t0: S.t0, tc: S.tc, sel: S.sel, items: S.items, h: at[S.w].p, m: S.m }); }
     if (D.nb && D.nb.n && T > (D.nbT || 0)) R.sprite(R.text(String(D.nb.n), { color: '#fff', stroke: TEAM[D.nb.w].d }), { p: over_(D.nb.w, 2.55), s: 1.15 + Math.max(0, .25 - (T - D.nb.t)) * 2, bias: 6 });
     if (D.fl) D.fl.forEach((f, i) => { if (f.c != null) { if (sim.wait?.w === me) A.onde(R, { p: f.p, k: (T * .8 + i * .1) % 1, s: 2.2, c: '#ffe27a' }); } else A.drawFleche(R, { p: f.p, dir: f.dir, t: T, on: false, e: '⭐', l: String(f.o.dist) }); });
     for (let i = fx.length; i--;) { const f = fx[i], u = (T - f.t0) / f.d; if (u >= 1) fx.splice(i, 1); else f.f(u, T, f.t0); }
@@ -861,7 +871,7 @@ function openBoard(api, gid, closed) {
 function revanche({ store, uid, me, other, haptic }, g) {
   const M = me(), O = other(M), venue = store.list('games').filter(r => r.kind === 'party' && r.st === 'invite' && r.by === O).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))[0]; haptic([8, 40, 8]);
   if (venue) { store.upsert('games', { id: venue.id, st: 'play' }, { notify: true }); return [venue.id, true]; }
-  const id = uid(); store.upsert('games', { id, kind: 'party', by: M, to: O, st: 'invite', rounds: roundsOf(g), bots: g.bots | 0, level: g.level | 0, mj: MINIS.map(m => m.id).join(','), map: carteDe(g).plan.id, rev: g.id }, { notify: true }); return [id, false];
+  const id = uid(); store.upsert('games', { id, kind: 'party', by: M, to: O, st: 'invite', v: 2, rounds: roundsOf(g), bots: g.bots | 0, level: g.level | 0, mj: MINIS.map(m => m.id).join(','), map: carteDe(g).plan.id, rev: g.id }, { notify: true }); return [id, false];
 }
 
 /* ================================================================ l'onglet « Jeux » */
@@ -910,7 +920,7 @@ export function createParty(api) {
     store.upsert('games', { id: x.id, st: 'play' }); store.remove('games', g.id); api.open(x.id); toast('C\'est reparti ! 🎲'); return true;
   }
   const redraw = () => { if (!root || !gid) return; const g = fresh(gid); if (g && g.st !== 'no' && !croise(g)) render(root, g); }; // refusée : l'onglet affiche lui-même le message
-  function invite(rounds, bots, level, map) { const id = uid(), to = other(me()); store.upsert('games', { id, kind: 'party', by: me(), to, st: 'invite', rounds, bots, level, mj: MINIS.map(m => m.id).join(','), map }, { notify: true }); haptic([8, 40, 8]); return id; }
+  function invite(rounds, bots, level, map) { const id = uid(), to = other(me()); store.upsert('games', { id, kind: 'party', by: me(), to, st: 'invite', v: 2, rounds, bots, level, mj: MINIS.map(m => m.id).join(','), map }, { notify: true }); haptic([8, 40, 8]); return id; }
   function onClick(e) {
     const h = s => e.target.closest(s);
     if (h('[data-open-pt]')) { haptic(8); return openBoard(api, gid, () => { last = ''; redraw(); }); }

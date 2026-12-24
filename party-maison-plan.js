@@ -1,5 +1,6 @@
 // party-maison-plan.js — « La Maison des Géants » : les cases de la carte, sans aucun dessin (chargé dès l'ouverture de l'app).
 // Le décor est dans party-maison.js. `meubles` : hauteur de ce qui porte le chemin, partagée avec le décor.
+import { allege } from './party-cases.js';
 
 /** Meubles vus du ciel : [nom, x0, x1, z0, z1, hauteur du dessus]. Le plus haut gagne. */
 export const meubles = [
@@ -54,13 +55,18 @@ branche(37, 53, [[-13, -4.6], [-12.6, -2], [-12.8, .6], [-13.2, 3.2], [-13.6, 5.
   for (let bouge = true; bouge;) { bouge = false; for (const n of nodes) for (const q of n.next) { const a = y[n.id], b = y[q]; if (b - a > M + 1e-6) { y[n.id] = b - M; bouge = true; } else if (a - b > M + 1e-6) { y[q] = a - M; bouge = true; } } }
   nodes.forEach((n, i) => { n.p[1] = +y[i].toFixed(2); }); nodes[27].p[1] = 5.3; // au milieu de la règle
 }
-export const plan = {
+/** Carte d'origine : 96 points. */
+export const fin = {
   id: 'maison', name: 'La Maison des Géants', e: '🏠', phrase: 'Tout petits, sous le nez d\'un chat qui dort (pour l\'instant).', nodes, event,
   spots: { depart: 0, shop: [10, 21, 50], voleur: [12, 34], banque: [2, 39], etoiles },
   textes: {
     volcan: ['🎁', ['Boîte à surprise !', '10 pièces pour qui l\'a ouverte, 4 pour les autres'], ['Boîte à ressort !', 'Boïng… atterrissage au hasard']],
     pont: ['🐈', ['Le chat fait un cadeau', 'Il pousse 8 pièces du bout de la patte'], ['Le chat se réveille !', '5 pièces perdues, retour au départ']],
-    vague: ['🤖', ['L\'aspirateur éternue', 'Il recrache 8 pièces avalées sous le canapé'], ['Aspirateur en patrouille !', 'Poussé 4 cases en arrière']],
+    vague: ['🤖', ['L\'aspirateur éternue', 'Il recrache 8 pièces avalées sous le canapé'], ['Aspirateur en patrouille !', 'Poussé 3 cases en arrière']],
     tornade: ['💨', ['', ''], ['Ventilateur à fond !', 'Tout le monde change de place']],
   },
 };
+/** La carte jouée : 54 cases. */
+export const plan = allege(fin, `0:depart 1:bleu* 2:pass 4:bleu* 6:event.vague 8:bleu 10:pass 12:pass 14:bleu* 16:rouge 18:event.tornade 20:bleu* 21:pass 23:chance 25:bleu* 27:event.pont 29:baron 31:bleu* 33:objet 34:pass 35:bleu* 37:bleu 39:pass 40:bleu
+  41:rouge 43:bleu* 45:duel 46:event.volcan 48:chance 50:pass 51:event.vague 53:bleu* 55:bleu* 57:objet 58:duel 60:rouge 62:bleu* 64:baron 66:event.pont 68:chance 70:bleu* 71:objet 73:event.volcan
+  75:objet 77:event.tornade 79:bleu* 81:rouge 84:bleu* 86:objet 88:chance 90:rouge 92:event.vague 93:bleu* 95:bleu*`);

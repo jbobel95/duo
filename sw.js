@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v27';
+const CACHE = 'duo-v28';
 const SHELL = [
   './',
   './index.html',
@@ -30,7 +30,7 @@ const SHELL = [
   './course.css',
   './party.js',
   './party.css',
-  './party-ile.js', './party-espace-plan.js', './party-espace.js', './party-maison-plan.js', './party-maison.js',
+  './party-cases.js', './party-ile.js', './party-espace-plan.js', './party-espace.js', './party-maison-plan.js', './party-maison.js',
   './party-anim.js',
   './party-heros.js',
   './minis.js',

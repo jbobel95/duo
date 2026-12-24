@@ -3,14 +3,16 @@
 // Repère : x vers la droite, z vers nous, y vers le haut. Mur du fond en z = -18, mur de gauche en x = -32 ; ni plafond, ni mur devant ou à droite.
 //   chambre à gauche (lit, chevet, chaussons) · salon au milieu (canapé et son chat, table basse, télé) · bureau à droite au fond, jouets à droite devant · rebord de fenêtre derrière le canapé
 import { mix, rgb } from './gl3d.js';
-import { plan, meubles, solPlan } from './party-maison-plan.js';
+import { reduit, ECHELLE } from './party-cases.js';
+import { plan, fin, meubles, solPlan } from './party-maison-plan.js';
 
 const TAU = Math.PI * 2, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
 const sst = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
-const { nodes, spots, event } = plan;
+const { nodes } = fin, { spots, event } = plan, CASES = plan.nodes.filter(n => !n.hors), porte = id => !plan.nodes[id].hors, genre = id => plan.nodes[id].k; // nodes : les 96 points du chemin
+let camD = null; const vueCam = R => camD || R.cam; // caméra à l'échelle du décor, donnée par party-cases.js
 const SERVICES = [...spots.shop, ...spots.voleur, ...spots.banque], service = id => ['shop', 'voleur', 'banque'].find(k => spots[k].includes(id));
 const CAS = { bleu: '#3f8cff', rouge: '#ff4d55', event: '#2fb164', chance: '#ffb020', objet: '#ff7fbd', baron: '#5b3f8c', duel: '#ff7a33', depart: '#ffffff', pass: '#f6e7c6' };
-const rayon = id => nodes[id].k === 'depart' ? 1.35 : .8;
+const rayon = id => !porte(id) ? .45 : genre(id) === 'depart' ? 1.7 : 1.06;
 
 /* ================================================================ vues conseillées */
 /** Angle de la caméra : de face au milieu, un peu tournée vers la fenêtre dans la chambre et vers le salon au bureau. */
@@ -146,13 +148,13 @@ function cache(o) {
   return null;
 }
 /** Place libre à côté d'une case : la plus dégagée, plutôt derrière ou sur le côté que devant. */
-const cotes = new Map(), ACCUEIL = { 10: [-1.45, -1.2], 21: [-1.4, -1.1], 50: [1.35, -.85], 12: [-1.2, -1.05], 34: [-.15, -1.45], 2: [-.45, -1.5], 39: [-.1, -1.55] }; // devant chaque étal, tente ou tirelire
+const cotes = new Map(), ACCUEIL = { 10: [-1.8, -1.1], 21: [-1.75, -1.1], 50: [1.75, -.95], 12: [-1.6, -1.15], 34: [-.15, -1.8], 2: [-.45, -1.8], 39: [-.1, -1.8] }; // devant chaque étal, tente ou tirelire
 function cote(id) {
   let o = cotes.get(id); if (o) return o;
   const [x, y, z] = nodes[id].p; let best = -99;
   if (ACCUEIL[id]) { const [a, b] = ACCUEIL[id]; o = { p: [x + a, sol(x + a, z + b), z + b], ry: Math.atan2(-a, -b) * .5 }; cotes.set(id, o); return o; }
   for (let k = 0; k < 24; k++) {
-    const a = k / 24 * TAU, r = id === 0 ? 2 : 1.55, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = sol(X, Z);
+    const a = k / 24 * TAU, r = id === 0 ? 2.4 : 2, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = sol(X, Z);
     const n = Math.min(auChemin(X, Z), 1.6) * 2 - (plat(X, Z, .55) ? 0 : 2.5) - Math.abs(h - y + .1) * 6 - (Math.sin(a) > .3 ? 1.2 * Math.sin(a) : 0) - Math.abs(Math.cos(a)) * .3 - (pris.some(q => q.h > .15 && Math.abs(q.y - y) < 1.5 && Math.hypot(q.x - X, q.z - Z) < q.r + .45) ? 6 : 0);
     if (n > best) { best = n; o = { p: [X, Math.abs(h - y + .1) < .7 ? h : y - .1, Z], ry: Math.atan2(x - X, z - Z) * .5 }; }
   }
@@ -493,15 +495,18 @@ function chemin(X) {
       continue;
     }
     // ruban cousu
-    const n = 5, pr = []; for (let s = 0; s <= n; s++) { const u = lerp(.2, .8, s / n), p = pas(i, j, u); pr.push([p[0], (drap2 ? hautLit(p[0], p[2]) : p[1] - .1) + .045, p[2]]); } if (pr.some(p => sol(p[0], p[2]) < p[1] - .5)) { for (const k of [-.42, 0, .42]) crayon(X, [a[0] + Math.cos(ry) * k + Math.sin(ry) * .5, a[1] - .16, a[2] - Math.sin(ry) * k + Math.cos(ry) * .5], [b[0] + Math.cos(ry) * k - Math.sin(ry) * .5, b[1] - .16, b[2] - Math.sin(ry) * k - Math.cos(ry) * .5], LIVRES[(i + k * 7 + 8 | 0) % 8], .19); continue; }
+    const n = 5, pr = []; for (let s = 0; s <= n; s++) { const u = lerp(porte(i) ? .3 : 0, porte(j) ? .7 : 1, s / n), p = pas(i, j, u); pr.push([p[0], (drap2 ? hautLit(p[0], p[2]) : p[1] - .1) + .045, p[2]]); } if (pr.some(p => sol(p[0], p[2]) < p[1] - .5)) { for (const k of [-.42, 0, .42]) crayon(X, [a[0] + Math.cos(ry) * k + Math.sin(ry) * .5, a[1] - .16, a[2] - Math.sin(ry) * k + Math.cos(ry) * .5], [b[0] + Math.cos(ry) * k - Math.sin(ry) * .5, b[1] - .16, b[2] - Math.sin(ry) * k - Math.cos(ry) * .5], LIVRES[(i + k * 7 + 8 | 0) % 8], .19); continue; }
     for (const [w, c, e] of [[.52, '#ff9d86', 0], [.42, '#fff3dc', .012]]) { const g = X.sac(c, a[0], a[2]), k = g.pos.length / 3; pr.forEach((p, s) => { for (const q of [-1, 1]) pt(g, [p[0] + Math.cos(ry) * w * q, p[1] + e, p[2] - Math.sin(ry) * w * q], [0, 1, 0]); if (s) { const m = k + s * 2; g.idx.push(m - 2, m - 1, m + 1, m - 2, m + 1, m); } }); }
     for (let s = 0; s < 4; s++) { const u = lerp(.36, .64, s / 3), p = pas(i, j, u), y = (drap2 ? hautLit(p[0], p[2]) : p[1] - .1) + .065; X.pose('#ffb84a', plaque([[-.17, -.05], [0, .1], [.17, -.05], [.17, .04], [0, .2], [-.17, .04]].slice(0, 3), .012), [p[0], y, p[2]], [-Math.PI / 2, ry + Math.PI, 0]); }
   }
   { const [x, y, z] = N(27); X.push([x, y - .19, z], [0, .06, .13]); X.pose('#ffd84d', boite(4.4, .14, 1.9, .03), V0); for (let i = 0; i < 22; i++) for (const s of [-1, 1]) X.pose('#6b4030', boite(.035, .02, i % 5 ? .2 : .36, .004), [-2.08 + i * .198, .075, s * (.93 - (i % 5 ? .1 : .18))]); X.pop(); }
   for (const n of nodes) {
-    const [x, y, z] = n.p, r = rayon(n.id), k = r / .8, s = sol(x, z), q = SOUTIEN[n.id];
-    X.pose(n.k === 'depart' ? '#ffd98a' : '#fff4de', capsule, [x, y, z], n.id, [k, 1, k]); X.pose(CAS[n.k], potier([[0, .035], [.56, .035], [.63, .02], [.67, -.02]], 26), [x, y, z], 0, [k, 1, k]);
-    if (n.k !== 'depart' && n.k !== 'pass') X.pose(mix(CAS[n.k], '#ffffff', .45), anneau(.5, .018, 26), [x, y + .034, z], 0, [1.2, .6, 1.2]);
+    const [x, y, z] = n.p, nk = genre(n.id), ici = porte(n.id), r = rayon(n.id), k = ici ? r / .8 : 1, s = sol(x, z), q = SOUTIEN[n.id];
+    if (!ici && n.id !== 26 && n.id !== 28) for (const [w, c, e] of [[.52, '#ff9d86', 0], [.42, '#fff3dc', .012]]) X.pose(c, tube(w, w, 20), [x, (n.id >= 45 && n.id <= 48 ? hautLit(x, z) : y - .1) + .035 + e, z], 0, [1, .02, 1]); // le ruban continue
+    if (ici) {
+    X.pose(nk === 'depart' ? '#ffd98a' : '#fff4de', capsule, [x, y, z], n.id, [k, 1, k]); X.pose(CAS[nk], potier([[0, .035], [.56, .035], [.63, .02], [.67, -.02]], 26), [x, y, z], 0, [k, 1, k]);
+    if (nk !== 'depart' && nk !== 'pass') X.pose(mix(CAS[nk], '#ffffff', .45), anneau(.5, .018, 26), [x, y + .034, z], 0, [1.2 * k, .6, 1.2 * k]);
+    }
     if (s < y - .16 && q !== 'r') { const h = y - .13; if (q === 'm') { const e = Math.max(.24, h - s); X.pose(['#ffd3de', '#d9cff7', '#ffe3b0'][n.id % 3], mou(.5, 18), [x, h - e / 2, z], n.id, [2.2, e * 1.08, 2.2]); } else if (q === 'c') { let yy = s, i = 0; while (yy < h - .05) { const e = Math.min(1.35, h - yy); if (e > 1) cube(X, [x, yy, z], n.id + i * .2, e, LIVRES[(n.id + i * 3) % 8], ['A', 'coeur', 'O', 'etoile', 'B', 'D'][(n.id + i) % 6]); else { X.pose('#f3d9ae', boite(1.75, +e.toFixed(2), 1.75, .08), [x, yy + e / 2, z], n.id * .3 + i * .2); X.pose(LIVRES[(n.id + i * 3 + 2) % 8], boite(1.78, +(e * .5).toFixed(2), 1.78, .05), [x, yy + e / 2, z], n.id * .3 + i * .2); } yy += e; i++; } } else pile(X, x, z, s, h, n.id); }
   }
 }
@@ -575,7 +580,7 @@ const SOIR = { sky: [.37, .34, .62], ground: [.37, .24, .36], sun: [.5, .35, .27
 const melange = k => { const o = {}; for (const q in JOUR) o[q] = q === 'bg' ? [0, 1].map(i => mix(JOUR.bg[i], SOIR.bg[i], k)) : typeof JOUR[q] === 'number' ? lerp(JOUR[q], SOIR[q], k) : mix(JOUR[q], SOIR[q], k); return o; };
 let voit = () => true, image = 0; const absent = { chat: -9, aspi: -9 }; // le vrai chat s'efface pendant qu'il est ailleurs, dans un événement
 function champ(R) {
-  const { pos: e, look: l, fov = 50 } = R.cam, f = nrm([l[0] - e[0], l[1] - e[1], l[2] - e[2]]), x = nrm([-f[2], 0, f[0]]), y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]];
+  const { pos: e, look: l, fov = 50 } = vueCam(R), f = nrm([l[0] - e[0], l[1] - e[1], l[2] - e[2]]), x = nrm([-f[2], 0, f[0]]), y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]];
   const tv = Math.tan(fov * Math.PI / 360), th = tv * R.size.w / R.size.h, kv = Math.hypot(1, tv), kh = Math.hypot(1, th);
   voit = (p, r) => { const a = p[0] - e[0], b = p[1] - e[1], c = p[2] - e[2], d = a * f[0] + b * f[1] + c * f[2]; if (d < -r || d > 190 || (d > 48 && r < .95)) return false; return Math.abs(a * x[0] + c * x[2]) < d * th + r * kh && Math.abs(a * y[0] + b * y[1] + c * y[2]) < d * tv + r * kv; };
 }
@@ -608,7 +613,7 @@ const ronde = (a, c, rx, rz, e = .7) => { const s = Math.sin(a), k = Math.cos(a)
 
 function draw(R, { t = 0, star = null, near = null, soir = 0 } = {}) {
   preparer(); champ(R); image++; soir = cl(soir);
-  const E = Object.assign(R.env, melange(soir)), cam = R.cam, loin = Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1] - cam.look[1], cam.pos[2] - cam.look[2]) > 26;
+  const E = Object.assign(R.env, melange(soir)), cam = vueCam(R), loin = Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1] - cam.look[1], cam.pos[2] - cam.look[2]) > 36;
   if (loin) { E.near = 95; E.far = 380; }
   E.shadow = loin ? 42 : 13; E.at = loin ? [2, 2, -2] : [cam.look[0], cam.look[1], cam.look[2] - 3];
   const B = R.ball, D = (g, o) => R.draw(g, o), G = (k, s) => R.geo('maison/' + k, typeof s === 'function' ? s : () => s), F = flou(R), nuit = cl(soir * 1.3), chaud = '#ffc06a';
@@ -631,7 +636,7 @@ function draw(R, { t = 0, star = null, near = null, soir = 0 } = {}) {
   if (murN && voit([9, 13, ZN], 11)) R.sprite(F, { p: [9, 13, ZN + 1.4], s: 19, c: mix('#fff0c4', '#8f7ae0', soir), a: lerp(.3, .14, soir) });
   /* ---- symboles des cases, étoile */
   const pres = near == null ? [] : [].concat(near);
-  for (const n of nodes) if (voit(n.p, 1.4)) {
+  for (const c of CASES) { const n = { id: c.id, k: c.k, p: nodes[c.id].p }; if (!voit(n.p, 1.6)) continue;
     const k = rayon(n.id) / .8, i = n.k === 'pass' ? service(n.id) : n.k; if (ICONES[i]) R.sprite(icone(R, i), { p: [n.p[0], n.p[1] + .05, n.p[2]], s: 1.02 * k, flat: [-Math.PI / 2, 0, 0], a: .97 });
     if (pres.includes(n.id)) { const u = (t * .9) % 1; D(R.ring, { p: [n.p[0], n.p[1] + .02, n.p[2]], s: [(1.8 + u * .5) * k, .25, (1.8 + u * .5) * k], c: '#fff2b0', a: .8 * (1 - u), glow: .8, shadow: false }); }
     if (n.id === star) { const q = cote(n.id).p; R.sprite(F, { p: [q[0], q[1] + .06, q[2]], s: 2.6 + .2 * Math.sin(t * 3), flat: [-Math.PI / 2, 0, 0], c: '#ffe27a', a: .75 }); D(G('rai', () => potier([[.75, 4.5], [.4, 0]], 18)), { p: q, c: '#fff0a8', a: .16 + .05 * Math.sin(t * 2.5), glow: 1 }); }
@@ -752,9 +757,9 @@ function controle() {
   const sur = [], vue2 = [], place = [], pres = o => nodes.some(n => Math.abs(n.p[1] - o.y) < 1.2 && Math.hypot(n.p[0] - o.x, n.p[2] - o.z) < o.r + rayon(n.id) + .06) || segs.some(([a, b]) => { if (Math.min(Math.abs(a[1] - o.y), Math.abs(b[1] - o.y)) > 1.2) return false; const dx = b[0] - a[0], dz = b[2] - a[2], t = cl(((o.x - a[0]) * dx + (o.z - a[2]) * dz) / (dx * dx + dz * dz)); return Math.hypot(a[0] + dx * t - o.x, a[2] + dz * t - o.z) < o.r + .5; });
   for (const o of pris) { const q = `${o.nom}(${o.x.toFixed(1)},${o.z.toFixed(1)})`; if (pres(o)) sur.push(q); const c = cache(o); if (c != null) vue2.push(`${q} cache ${c}`); }
   const gene = (p, r) => pris.find(o => Math.abs(o.y - p[1]) < 1.5 && Math.hypot(o.x - p[0], o.z - p[2]) < o.r + r && o.h > .15);
-  for (const n of nodes) for (let k = 1; k <= 4; k++) for (const p of slots(n.id, k)) { const o = gene(p, .33); if (o) place.push(`case ${n.id} : ${o.nom}`); }
+  for (const n of CASES) for (let k = 1; k <= 4; k++) for (const p of slots(n.id, k).map(p => p.map((v, i) => nodes[n.id].p[i] + (v - nodes[n.id].p[i]) / ECHELLE))) { const o = gene(p, .33); if (o) place.push(`case ${n.id} : ${o.nom}`); }
   for (const i of [...spots.etoiles, ...SERVICES]) { const c = cote(i).p, o = gene(c, .33); if (o) place.push(`côté ${i} : ${o.nom}`); if (auChemin(c[0], c[2]) < 1.1) place.push(`côté ${i} à ${auChemin(c[0], c[2]).toFixed(2)} du chemin`); if (Math.abs(sol(c[0], c[2]) - c[1]) > .05) place.push(`côté ${i} pas au sol`); }
   return { decor: pris.length, surChemin: sur, cachent: vue2, places: place, triangles: fixe.reduce((s, q) => s + q.src.idx.length / 3, 0) | 0, formes: fixe.length, sommetsMax: Math.max(...fixe.map(q => q.src.pos.length / 3)) };
 }
 
-export const ILES = [{ ...plan, env: { ...JOUR }, envSoir: melange, view, vue, slots, cote, pas, draw, playEvent, dureeEvent, preparer, charger, controle }];
+export const ILES = [reduit({ id: plan.id, env: { ...JOUR }, envSoir: melange, view, vue, slots, cote, pas, draw, playEvent, dureeEvent, preparer, charger, controle, camera: c => { camD = c; } }, plan, fin)];

@@ -11,6 +11,7 @@
 //   ile.slots(id, n) → n positions [x,y,z] (1 à 4 personnages) écartées sur la case, celles de devant puis celles de derrière
 //   ile.playEvent(R, nom, u, info) avec info = { p: position de la personne, to: où elle va (facultatif) }
 import { mix, rgb } from './gl3d.js';
+import { allege, reduit, ECHELLE } from './party-cases.js';
 
 const TAU = Math.PI * 2, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
 const sst = (a, b, x) => { x = cl((x - a) / (b - a)); return x * x * (3 - 2 * x); };
@@ -64,10 +65,17 @@ const nodes = [], event = {}, ANC = [], EST = [], OUEST = [], FOIRE = [], TEMPLE
   LAC.push(...branche(OUEST[3], OUEST[8], [[-20.5, -4.1]], [M, M], ['event:tornade', 'rouge']));
 }
 const spots = { depart: 0, shop: [3, EST[11], OUEST[8]], voleur: [EST[24], ANC[18]], banque: [EST[3], ANC[26]], etoiles: [1, 4, EST[4], EST[8], EST[14], EST[18], EST[26], ANC[9], ANC[15], ANC[19], OUEST[2], OUEST[6], OUEST[11], ANC[30], ANC[33], ANC[39], FOIRE[2], OUEST[14]] };
+/** Carte d'origine : 95 points. La carte jouée (`court`) n'en garde que 55 comme cases. */
+export const fin = { id: 'volcan', name: 'Île Boum-Boum', nodes, spots, event };
+export const court = allege(fin, `0:depart 1:bleu* 3:pass 4:bleu* 6:event.vague 8:pass 10:bleu* 12:duel 14:bleu* 16:pass 18:bleu 20:bleu* 22:event.tornade 24:chance 25:baron 27:bleu* 29:pass 31:bleu* 32:event.pont 34:objet 36:bleu
+  38:bleu* 40:rouge 42:chance 43:event.volcan 45:rouge 47:pass 48:bleu* 50:duel 52:event.pont 54:bleu 55:bleu* 57:bleu* 59:pass 61:chance 63:rouge 65:bleu* 67:bleu 68:event.vague 70:pass 71:bleu*
+  73:objet 75:bleu* 77:event.pont 78:rouge 80:bleu* 82:rouge 83:objet 85:bleu* 86:objet 88:chance 90:rouge 92:event.volcan 93:event.tornade 94:bleu`);
+const CASES = court.nodes.filter(n => !n.hors), porte = id => !court.nodes[id].hors, genre = id => court.nodes[id].k;
 const SERVICES = [...spots.shop, ...spots.voleur, ...spots.banque], service = id => ['shop', 'voleur', 'banque'].find(k => spots[k].includes(id));
 const CAS = { bleu: '#3f8cff', rouge: '#ff5a5f', event: '#3fbf6b', chance: '#ffb52e', objet: '#ff8ac2', baron: '#5b3f8c', duel: '#ff7a33', depart: '#ffffff', pass: '#f3e3c3' };
 
-const rayon = id => nodes[id].k === 'depart' ? 1.35 : .8;
+const rayon = id => !porte(id) ? .3 : genre(id) === 'depart' ? 1.7 : 1.06;
+let camD = null; const vueCam = R => camD || R.cam; // caméra à l'échelle du décor, donnée par party-cases.js
 /* ================================================================ vues conseillées */
 function view(id) {
   const p = nodes[id].p, y = cl(p[0], -12.5, 12.5) * -.035 * (1 - sst(12.5, 20, Math.abs(p[0]))); // de face sur les îles voisines
@@ -224,13 +232,13 @@ const auChemin = (x, z, sauf) => { let m = 99; for (const [a, b, i, j] of segs) 
 const pas = (a, b, u) => { const p = nodes[a].p, q = nodes[b].p; return [lerp(p[0], q[0], u), lerp(p[1], q[1], sst(.3, .7, u)), lerp(p[2], q[2], u)]; };
 
 /** Place libre à côté d'une case : la plus dégagée, plutôt derrière ou sur le côté que devant. */
-const cotes = new Map(), ACCUEIL = { 3: [-1.35, -1.2], [ANC[18]]: [-.05, -1.62], [ANC[26]]: [-.45, -1.5], [EST[3]]: [-.45, -1.5], [EST[11]]: [1.3, .55], [OUEST[8]]: [-1.35, .6], [EST[24]]: [1.35, .75] }; // devant chaque étal, tente ou banque
+const cotes = new Map(), ACCUEIL = { 3: [-1.8, -1.15], [ANC[18]]: [-.05, -1.9], [ANC[26]]: [-.45, -1.8], [EST[3]]: [-.45, -1.8], [EST[11]]: [1.75, .75], [OUEST[8]]: [-1.75, .8], [EST[24]]: [1.75, .95] }; // devant chaque étal, tente ou banque
 function cote(id) {
   let o = cotes.get(id); if (o) return o;
   const [x, y, z] = nodes[id].p; let best = -99;
   if (ACCUEIL[id]) { const [a, b] = ACCUEIL[id]; o = { p: [x + a, y - .1, z + b], ry: Math.atan2(-a, -b) * .5 }; cotes.set(id, o); return o; }
   for (let k = 0; k < 24; k++) {
-    const a = k / 24 * TAU, r = id === 0 ? 2 : 1.55, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = sol(X, Z);
+    const a = k / 24 * TAU, r = id === 0 ? 2.4 : 2, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, h = sol(X, Z);
     const n = Math.min(auChemin(X, Z), 1.6) * 2 + Math.min(auBord(X, Z), .7) * 1.5 - Math.abs(h - y + .1) * 6 - (Math.sin(a) > .3 ? 1.2 * Math.sin(a) : 0) - Math.abs(Math.cos(a)) * .3 - (pris.some(q => q.h > .15 && Math.hypot(q.x - X, q.z - Z) < q.r + .45) ? 6 : 0);
     if (n > best) { best = n; o = { p: [X, Math.max(h, y - .1), Z], ry: Math.atan2(x - X, z - Z) * .5 }; }
   }
@@ -248,7 +256,8 @@ function cache(o) {
   for (const { p, dx, dy, dz, L, n } of rayons) { const a = o.x - p[0], b = o.z - p[2]; if (Math.abs(a) > R + 3) continue; const t = cl((a * dx + b * dz) / L), y = p[1] + .35 + dy * t; if (t > .01 && t < 1 && y < o.y + o.h && y + 1.3 > o.y && Math.hypot(dx * t - a, dz * t - b) < R) return n; }
   return null;
 }
-const gene = o => auChemin(o.x, o.z) < o.r + .78 || nodes.some(n => Math.hypot(n.p[0] - o.x, n.p[2] - o.z) < o.r + rayon(n.id) + .4) || [...spots.etoiles, ...SERVICES].some(i => { const c = cote(i).p; return Math.hypot(c[0] - o.x, c[2] - o.z) < o.r + .6; });
+const devant = o => court.spots.shop.some(i => { const c = cote(i).p, d = o.z - c[2]; return d > 0 && d < 3.4 && Math.abs(o.x - c[0]) < o.r + .75; }); // rien entre un marchand et la caméra
+const gene = o => devant(o) || auChemin(o.x, o.z) < o.r + .78 || nodes.some(n => Math.hypot(n.p[0] - o.x, n.p[2] - o.z) < o.r + rayon(n.id) + .4) || [...court.spots.etoiles, ...SERVICES].some(i => { const c = cote(i).p; return Math.hypot(c[0] - o.x, c[2] - o.z) < o.r + .6; });
 
 /* ================================================================ modèles */
 const modeles = new Map();
@@ -355,7 +364,7 @@ function chemin(X) {
       const N = 6, bas = Math.min(a[1], b[1]); for (let k = 0; k <= N + 1; k++) { const u = lerp(.26, .74, k / (N + 1)), p = pas(i, j, u), y = lerp(a[1], b[1], cl((u - .3) / .4)) - .04, hh = y - bas + .5; X.pose(k % 2 ? PAL.pierre : PAL.pierre2, boite(1.3, +hh.toFixed(2), +(L * .48 / (N + 1) + .06).toFixed(2), .04), [p[0], y - hh / 2, p[2]], ry); }
       continue;
     }
-    for (let s = .55; s < L - .4; s += .36) { const u = s / L, p = pas(i, j, u), y = sol(p[0], p[2]);
+    for (let s = rayon(i) - .2; s < L - rayon(j) + .25; s += .36) { const u = s / L, p = pas(i, j, u), y = sol(p[0], p[2]);
       if (y < p[1] - .3) X.pose(h() < .5 ? PAL.planche : PAL.planche2, boite(1.5, .1, .3, .03), [p[0], p[1] - .09, p[2]], ry + (h() - .5) * .06);
       else if (y < NIV.M && p[0] < 16) X.pose(h() < .5 ? '#dcae74' : '#cf9d64', boite(1.25, .1, .29, .03), [p[0], y + .015, p[2]], ry + (h() - .5) * .12);
       else for (const k of [-1, 1]) X.pose(p[0] < -14 ? ['#b9c9dc', '#a5b8d0'][h() * 2 | 0] : y > NIV.H && p[0] < 14 ? ['#c0a7a8', '#ad9399'][h() * 2 | 0] : p[0] > 14 && y > NIV.M ? ['#a9b08a', '#949c78'][h() * 2 | 0] : h() < .5 ? PAL.pierre : PAL.pierre2, potier([[0, .05], [.24, .05], [.29, .01], [.3, -.05]], 7), [p[0] + Math.cos(ry) * k * .3 + (h() - .5) * .1, y + .02, p[2] - Math.sin(ry) * k * .3 + (h() - .5) * .1], h() * 6, [1.05, 1, .75 + h() * .3]);
@@ -364,12 +373,13 @@ function chemin(X) {
     if (event[i] === 'pont' || event[j] === 'pont') for (const k of [-1, 1]) { const N = 8; let q = null; for (let s = 0; s <= N; s++) { const p = pas(i, j, s / N); if (sol(p[0], p[2]) > p[1] - .3) { q = null; continue; } const x = p[0] + Math.cos(ry) * k * 1.02, z = p[2] - Math.sin(ry) * k * 1.02, y = p[1] + .42; if (s % 2 === 0) X.pose(PAL.poteau, tube(.055, .065, 7), [x, p[1] + .1, z], 0, [1, .85, 1]); if (q) { const d = Math.hypot(x - q[0], z - q[2]); X.pose('#f3dfb0', tube(.03, .03, 5), [(x + q[0]) / 2, y - .03 * (s % 2 ? 1 : 1), (z + q[2]) / 2], [Math.PI / 2, ry, 0], [1, d + .04, 1]); } q = [x, y, z]; } }
   }
   for (const n of nodes) { // les cases : socle crème, pastille de couleur en relief
-    const [x, y, z] = n.p, r = rayon(n.id), k = r / .8, g = sol(x, z);
-    X.pose(n.k === 'depart' ? '#ffd98a' : '#fff1d6', potier([[.6, .0], [.76, -.005], [.82, -.05], [.82, -.16]], 28), [x, y, z], 0, [k, 1, k]);
-    X.pose(CAS[n.k], potier([[0, .035], [.56, .035], [.63, .02], [.67, -.02]], 28), [x, y, z], 0, [k, 1, k]);
+    const [x, y, z] = n.p, nk = genre(n.id), r = rayon(n.id), k = r / .8, g = sol(x, z);
+    if (!porte(n.id)) { if (g < y - .3 && g >= .1) { X.pose(PAL.pierre2, potier([[0, 0], [.72, 0], [.78, -.08], [.78, +(g - y - .1).toFixed(2)]], 12, true), [x, y - .03, z]); } continue; } // simple palier
+    X.pose(nk === 'depart' ? '#ffd98a' : '#fff1d6', potier([[.6, .0], [.76, -.005], [.82, -.05], [.82, -.16]], 28), [x, y, z], 0, [k, 1, k]);
+    X.pose(CAS[nk], potier([[0, .035], [.56, .035], [.63, .02], [.67, -.02]], 28), [x, y, z], 0, [k, 1, k]);
     if (g < y - .3) { // case perchée : ponton ou palier de pierre
-      if (g < .1) { X.pose(PAL.planche2, boite(2.1, .16, 2.1, .06), [x, y - .16, z], event[n.id] === 'pont' ? 0 : .3); for (const a of [-1, 1]) for (const b of [-1, 1]) { const f = .3 * (event[n.id] !== 'pont'), px = x + Math.cos(f) * a * .95 + Math.sin(f) * b * .95, pz = z - Math.sin(f) * a * .95 + Math.cos(f) * b * .95; X.pose(PAL.poteau, tube(.1, .12, 8), [px, y / 2 - .35, pz], 0, [1, y + .7, 1]); } }
-      else { X.pose(PAL.pierre2, potier([[.7, -.1], [1.02, -.1], [1.08, -.2], [1.08, g - y - .1]], 12, true), [x, y, z]); X.pose(PAL.pierre, potier([[1.1, -.06], [1.16, -.12], [1.16, -.24], [1.08, -.28]], 20), [x, y, z]); }
+      if (g < .1) { X.pose(PAL.planche2, boite(2.6, .16, 2.6, .06), [x, y - .16, z], event[n.id] === 'pont' ? 0 : .3); for (const a of [-1, 1]) for (const b of [-1, 1]) { const f = .3 * (event[n.id] !== 'pont'), px = x + Math.cos(f) * a * 1.2 + Math.sin(f) * b * 1.2, pz = z - Math.sin(f) * a * 1.2 + Math.cos(f) * b * 1.2; X.pose(PAL.poteau, tube(.1, .12, 8), [px, y / 2 - .35, pz], 0, [1, y + .7, 1]); } }
+      else { X.pose(PAL.pierre2, potier([[.7, -.1], [1.02, -.1], [1.08, -.2], [1.08, g - y - .1]], 12, true), [x, y, z], 0, [1.2, 1, 1.2]); X.pose(PAL.pierre, potier([[1.1, -.06], [1.16, -.12], [1.16, -.24], [1.08, -.28]], 20), [x, y, z], 0, [1.2, 1, 1.2]); }
     }
   }
 }
@@ -624,7 +634,7 @@ const SOIR = { sky: [.46, .4, .6], ground: [.4, .25, .34], sun: [.82, .47, .26],
 const melange = k => { if (k <= 0) return JOUR; const o = {}; for (const q in JOUR) o[q] = q === 'bg' ? [0, 1].map(i => mix(JOUR.bg[i], SOIR.bg[i], k)) : typeof JOUR[q] === 'number' ? lerp(JOUR[q], SOIR[q], k) : mix(JOUR[q], SOIR[q], k); return o; };
 let voit = () => true; // champ de la caméra, refait à chaque image
 function champ(R) {
-  const { pos: e, look: l, fov = 50 } = R.cam, f = nrm([l[0] - e[0], l[1] - e[1], l[2] - e[2]]), x = nrm([-f[2], 0, f[0]]), y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]];
+  const { pos: e, look: l, fov = 50 } = vueCam(R), f = nrm([l[0] - e[0], l[1] - e[1], l[2] - e[2]]), x = nrm([-f[2], 0, f[0]]), y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]];
   const tv = Math.tan(fov * Math.PI / 360), th = tv * R.size.w / R.size.h, kv = Math.hypot(1, tv), kh = Math.hypot(1, th);
   voit = (p, r) => { const a = p[0] - e[0], b = p[1] - e[1], c = p[2] - e[2], d = a * f[0] + b * f[1] + c * f[2]; if (d < -r || d > 170 || (d > 48 && r < .95)) return false; /* de très loin, les petits détails ne se voient plus */ return Math.abs(a * x[0] + c * x[2]) < d * th + r * kh && Math.abs(a * y[0] + b * y[1] + c * y[2]) < d * tv + r * kv; };
 }
@@ -667,7 +677,7 @@ const rideau = une('rideau', () => { const g = vide(), n = 8; for (let i = 0; i 
 
 function draw(R, { t = 0, star = null, near = null, soir = 0 } = {}) {
   preparer(R); champ(R);
-  const E = Object.assign(R.env, melange(cl(soir))), cam = R.cam, loin = Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1] - cam.look[1], cam.pos[2] - cam.look[2]) > 26;
+  const E = Object.assign(R.env, melange(cl(soir))), cam = vueCam(R), loin = Math.hypot(cam.pos[0] - cam.look[0], cam.pos[1] - cam.look[1], cam.pos[2] - cam.look[2]) > 36;
   if (loin) { E.near = 85; E.far = 330; }
   E.shadow = loin ? 42 : 13; E.at = loin ? [3, 2, -4] : [cam.look[0], cam.look[1], cam.look[2] - 2.5];
   { const dx = cam.look[1] - cam.pos[1], hz = Math.hypot(cam.look[0] - cam.pos[0], cam.look[2] - cam.pos[2]), v = .5 + Math.tan(-Math.atan2(dx, hz)) / Math.tan((cam.fov || 50) * Math.PI / 360) / 2; E.bg = [mix(E.fog, E.bg[0], cl((1 - v) * 2.4)), E.fog]; }
@@ -687,7 +697,7 @@ function draw(R, { t = 0, star = null, near = null, soir = 0 } = {}) {
   ZONES.forEach((Z, i) => { if (voit([Z.cx, 2, Z.cz], Z.L * .62)) tapis(R, 'ile/sol' + Z.z, () => nappe.sols[i], R.texture('ile/sol' + Z.z, Z.px, Z.px, peindreSol(Z)), { p: V0, bias: -5e6, a: lerp(1, .8, soir) }); });
   /* ---- symboles des cases */
   const pres = near == null ? [] : [].concat(near);
-  for (const n of nodes) if (voit(n.p, 1.4)) {
+  for (const c of CASES) { const n = { id: c.id, k: c.k, p: nodes[c.id].p }; if (!voit(n.p, 1.6)) continue;
     const k = rayon(n.id) / .8, i = n.k === 'pass' ? service(n.id) : n.k; if (ICONES[i]) R.sprite(icone(R, i), { p: [n.p[0], n.p[1] + .045, n.p[2]], s: 1.02 * k, flat: [-Math.PI / 2, 0, 0], a: .96 });
     if (pres.includes(n.id)) { const u = (t * .9) % 1; D(R.ring, { p: [n.p[0], n.p[1] + .02, n.p[2]], s: [(1.75 + u * .5) * k, .25, (1.75 + u * .5) * k], c: '#fff2b0', a: .8 * (1 - u), glow: .8, shadow: false }); }
     if (n.id === star) { const q = cote(n.id).p; R.sprite(F, { p: [q[0], q[1] + .05, q[2]], s: 2.6 + .2 * Math.sin(t * 3), flat: [-Math.PI / 2, 0, 0], c: '#ffe27a', a: .75 }); R.draw(R.geo('ile/rai', () => potier([[.75, 4.5], [.4, 0]], 18)), { p: q, c: '#fff0a8', a: .16 + .05 * Math.sin(t * 2.5), glow: 1 }); }
@@ -830,10 +840,10 @@ function controle() {
   const sur = [], vue2 = [], place = [];
   for (const o of pris) { const n = o.nom || 'semis', d = auChemin(o.x, o.z); if (d < o.r + .5) sur.push(`${n} ${d.toFixed(2)}`); const c = cache(o); if (c != null) vue2.push(`${n}(${o.x.toFixed(1)},${o.z.toFixed(1)}) cache ${c}`); }
   const pris1 = (p, r) => pris.find(o => Math.hypot(o.x - p[0], o.z - p[2]) < o.r + r && o.h > .15);
-  for (const n of nodes) for (let k = 1; k <= 4; k++) for (const p of slots(n.id, k)) { const o = pris1(p, .33); if (o) place.push(`case ${n.id} : ${o.nom}`); }
-  for (const i of [...spots.etoiles, ...SERVICES]) { const c = cote(i).p, o = pris1(c, .33); if (o) place.push(`côté ${i} : ${o.nom}`); if (auChemin(c[0], c[2]) < 1.1) place.push(`côté ${i} à ${auChemin(c[0], c[2]).toFixed(2)} du chemin`); if (Math.abs(sol(c[0], c[2]) - nodes[i].p[1] + .1) > .05) place.push(`côté ${i} pas au sol`); }
+  for (const n of CASES) for (let k = 1; k <= 4; k++) for (const p of slots(n.id, k).map(p => p.map((v, i) => nodes[n.id].p[i] + (v - nodes[n.id].p[i]) / ECHELLE))) { const o = pris1(p, .33); if (o) place.push(`case ${n.id} : ${o.nom}`); }
+  for (const i of [...court.spots.etoiles, ...SERVICES]) { const c = cote(i).p, o = pris1(c, .33); if (o) place.push(`côté ${i} : ${o.nom}`); if (auChemin(c[0], c[2]) < 1.1) place.push(`côté ${i} à ${auChemin(c[0], c[2]).toFixed(2)} du chemin`); if (Math.abs(sol(c[0], c[2]) - nodes[i].p[1] + .1) > .05) place.push(`côté ${i} pas au sol`); }
   return { decor: pris.length, surChemin: sur, cachent: vue2, places: place, triangles: fixe.reduce((s, q) => s + q.src.idx.length / 3, 0) | 0, formes: fixe.length };
 }
 
-const ile = { id: 'volcan', name: 'Île Boum-Boum', nodes, spots, event, env: { ...JOUR }, view, vue, slots, cote, pas, contours, draw, playEvent, dureeEvent, preparer, charger, controle };
-export const ILES = [ile];
+const ile = { env: { ...JOUR }, view, vue, slots, cote, pas, contours, draw, playEvent, dureeEvent, preparer, charger, controle, camera: c => { camD = c; } };
+export const ILES = [reduit(ile, court, fin)];

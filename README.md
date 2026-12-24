@@ -28,7 +28,7 @@ Web app installable (PWA) pour iPhone et Samsung :
 | `air.js`, `air.css` | jeu « Air hockey » |
 | `course.js`, `course.css` | jeu « Course folle » |
 | `party.js`, `party.css`, `party-anim.js`, `party-heros.js` | jeu de plateau « Duo Party » : règles et écran, animations, 16 personnages |
-| `party-ile.js`, `party-espace*.js`, `party-maison*.js` | les trois cartes de la Duo Party : cases (`-plan`) et décor 3D, chargé seulement pour la carte choisie |
+| `party-cases.js`, `party-ile.js`, `party-espace*.js`, `party-maison*.js` | les trois cartes de la Duo Party (54 ou 55 cases) : cases (`-plan`) et décor 3D, chargé seulement pour la carte choisie |
 | `minis.js`, `mini-*.js` | mini-jeux de la Duo Party (contrat en tête de `minis.js`) |
 | `sw.js` | service worker (ouverture instantanée, hors ligne) |
 | `manifest.webmanifest`, `icons/` | installation sur l'écran d'accueil |

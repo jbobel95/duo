@@ -17,7 +17,7 @@
 //   drawBaron(R, { p, ry, t, mood, talk, s })     mood 'rire'|'colere'|'triste'|'surpris'|'prout'|null ; talk = il parle
 //   drawVoleur(R, { p, ry, t, mood, talk, s })    mood 'vole'|'content'|'triste'|null
 //   drawMarchand(R, { p, ry, t, mood, talk, s })  mood 'content'|'triste'|'salut'|null
-//   drawEtal(R, { p, ry, t, items: [id…], sel, mood, talk, s })  la boutique complète, marchand compris (3,6 de large, 3,2 de haut)
+//   camBoutique({ v, n, h, m, t, bas }) → caméra · drawBoutique(R, { t, t0, tc, sel, items: [{ id, p, no }], h, m })  la boutique, sur le plateau : objets en éventail, prix, achat
 //   prepare(R, i) → fabrique la i-ème grosse forme (une par image pendant l'accueil : i = 0, 1, 2… tant qu'elle renvoie vrai) ; évite un à-coup à la première apparition
 //   camEtoile({ u, p, ry }) → caméra conseillée pour sceneEtoile (à placer dans la direction ry, dégagée)
 //   drawPiege(R, { p, t, w, snap })           w = qui l'a posé ; snap = s depuis qu'il s'est refermé
@@ -29,7 +29,7 @@
 //   particules : poussiere(R,{p,k,s,n}) eclats(R,{p,k,c,n,s}) etincelles(R,{p,t,n,s}) onde(R,{p,k,s,c}) confettis(R,{p,t,n,s}) artifice(R,{p,k,c,s}) rayons(R,{p,t,s,c,a}) avec k = 0..1 avancement
 import { TEAM, mix, rgb, skin } from './gl3d.js';
 
-export const DUREE = { de: 1.1, etoile: 4, deplace: 3.4, pieces: 1.5, piege: .9, roue: 4.6, entree: 2.6, suspense: 1.8, bonus: 3, compte: 2.4, final: 6 };
+export const DUREE = { boutique: 1.9, de: 1.1, etoile: 4, deplace: 3.4, pieces: 1.5, piege: .9, roue: 4.6, entree: 2.6, suspense: 1.8, bonus: 3, compte: 2.4, final: 6 };
 export const OBJETS = ['double', 'triple', 'pipe', 'tortue', 'piege', 'gant', 'sifflet', 'fusee'];
 
 /* ================================================================ petits calculs */
@@ -570,22 +570,32 @@ export function drawMarchand(R, { p, ry = 0, t, mood = null, talk = false, s = 1
   R.pop(); R.pop(); R.pop();
 }
 
-/** L'étal complet : comptoir, auvent rayé, lanternes, marchand debout sur sa caisse ; items = ids posés devant, sel = numéro mis en avant. */
-export function drawEtal(R, { p, ry = 0, t, items = [], sel = -1, s = 1, mood = null, talk = false }) {
-  R.push({ p, r: [0, ry, 0], s });
-  drawMarchand(R, { p: [0, .32, -.1], t, mood, talk });
-  R.draw(R.bake('pa-etal', b => {
-    const W = 3.3, bois = ['#b9793f', '#c98a4c', '#a86a35']; b.draw(b.rbox(1.5, .32, 1, .06), { p: [0, .16, -.1], c: '#a86a35' });
-    for (let i = 0; i < 9; i++) b.draw(b.rbox(.35, .8, .12, .04), { p: [(i - 4) * .36, .42, 1.15], c: bois[i % 3] }); b.draw(b.rbox(W + .2, .14, .95, .06), { p: [0, .86, .85], c: '#8a5230' }); b.draw(b.rbox(W + .02, .05, .82, .02), { p: [0, .935, .86], c: '#fff0cf' });
-    for (const y of [.14, .7]) b.draw(b.rbox(W + .06, .1, .08, .03), { p: [0, y, 1.24], c: '#8a5230' }); b.draw(G.coin(b), { p: [0, .43, 1.25], r: [PI / 2, 0, 0], s: .5, c: GOLD }); b.draw(G.heart(b), { p: [0, .43, 1.29], s: .24, c: '#fff0a8' });
-    for (const k of [-1, 1]) { b.draw(b.cyl, { p: [1.62 * k, 1.45, 1.12], s: [.12, 2.9, .12], c: '#8a5230' }); b.draw(b.cyl, { p: [1.62 * k, 1.6, -.75], s: [.12, 3.2, .12], c: '#8a5230' }); b.draw(b.ball, { p: [1.62 * k, 2.98, 1.12], s: .2, c: GOLD }); }
-    for (let i = 0; i < 9; i++) { const x = (i - 4) * .41, c = i % 2 ? '#fff6e4' : '#ff6f7f'; b.draw(b.rbox(.41, .07, 2.35, .02), { p: [x, 3.0, .3], r: [.2, 0, 0], c }); b.draw(b.ball, { p: [x, 2.74, 1.45], s: [.41, .36, .1], c }); } // auvent et festons
-    for (let j = 0; j < 2; j++) { b.push({ p: [1.2 + j * .62, 0, 1.75 - j * .2], r: [0, .3 - j * .5, 0], s: .85 }); for (const y of [.1, .25]) for (const [x, z, a] of [[0, .26, 0], [0, -.26, 0], [.3, 0, PI / 2], [-.3, 0, PI / 2]]) b.draw(b.rbox(.62, .12, .05, .02), { p: [x, y, z], r: [0, a, 0], c: bois[j + 1] }); for (let i = 0; i < 9; i++) b.draw(b.ball, { p: [(i % 3 - 1) * .17, .34 + (i === 4 ? .1 : 0), (Math.floor(i / 3) - 1) * .15], s: .2, c: j ? ['#7cc65a', '#e94f5c'][i % 2] : '#ff9a2e' }); b.pop(); } // cageots
-    b.draw(lathe(b, 'jarre', [[0, 0], [.2, 0], [.27, .16], [.26, .34], [.16, .46], [.2, .54], [0, .54]]), { p: [-1.75, 0, 1.55], c: '#5b8def' }); for (let i = 0; i < 5; i++) { const a = i * 1.3; b.draw(b.cyl, { p: [-1.75 + sin(a) * .09, .75, 1.55 + cos(a) * .09], r: [cos(a) * .25, 0, -sin(a) * .25], s: [.03, .5, .03], c: '#5aa84e' }); b.draw(b.ball, { p: [-1.75 + sin(a) * .16, 1, 1.55 + cos(a) * .16], s: .17, c: ['#ff7aa8', '#ffd23f', '#ffffff'][i % 3] }); }
-  }));
-  for (const k of [-1, 1]) { const a = sin(t * 1.8 + k) * .12; R.push({ p: [1.3 * k, 2.62, 1.42], r: [0, 0, a] }); R.draw(R.bake('pa-lanterne', b => { b.draw(b.cyl, { p: [0, -.12, 0], s: [.02, .24, .02], c: '#5b3a22' }); for (const y of [-.22, -.56]) b.draw(b.cyl, { p: [0, y, 0], s: [.2, .05, .2], c: '#5b3a22' }); })); R.draw(R.ball, { p: [0, -.39, 0], s: [.32, .34, .32], c: '#ffcf6b', glow: .8 }); R.pop(); }
-  items.slice(0, 3).forEach((id, i, l) => { const x = (i - (l.length - 1) / 2) * 1.02, on = i === sel; if (on) R.draw(R.disc, { p: [x, .968, .9], s: .9, c: '#ffd23f', glow: .8, shadow: false }); R.push({ p: [x, 1.24 + (on ? .1 : 0), 1.05], s: .6 * (on ? 1.25 : 1) }); drawObjet(R, { id, p: [0, 0, 0], t: t + i * .6 }); R.pop(); });
-  R.pop();
+/** La boutique, sur le plateau : la caméra se pose à côté du personnage et du marchand. v = vue de la case, n = la case, h et m = les pieds des deux, bas = 1 si des boutons couvrent le bas de l'écran. */
+export function camBoutique({ v, n, h, m, t = 0, bas = 0 }) {
+  const c = [0, 1, 2].map(i => (h[i] + m[i]) / 2), d = [0, 1, 2].map(i => (v.pos[i] - n[i]) * (bas ? .86 : .72)), a = sin(t * .45) * .07, q = [d[0] * cos(a) + d[2] * sin(a), d[1], d[2] * cos(a) - d[0] * sin(a)], l = Math.hypot(...q), y = 1.75 - l * (bas ? .155 : .03);
+  return { pos: [c[0] + q[0], c[1] + q[1] + y * .5, c[2] + q[2]], look: [c[0], c[1] + y, c[2]], fov: v.fov, near: v.near };
+}
+/** Les objets sortent un à un de la sacoche du marchand et flottent en éventail ; t0 = arrivée, tc = instant du choix, sel = rang choisi (-1 : rien). */
+export function drawBoutique(R, { t, t0, tc = null, sel = -1, items, h, m }) {
+  const { pos, look, fov = 50 } = R.cam, f = nrm([look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]]), x = nrm([-f[2], 0, f[0]]), y = [x[1] * f[2] - x[2] * f[1], x[2] * f[0] - x[0] * f[2], x[0] * f[1] - x[1] * f[0]];
+  const loin = Math.hypot(look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]), demi = Math.tan(fov * PI / 360) * loin * Math.min(1, R.size.w / R.size.h), n = items.length, pas = Math.min(1.2, demi * 1.76 / n), g = pas * .98, e = tc == null ? -1 : t - tc;
+  const c = [0, 1, 2].map(i => (h[i] + m[i]) / 2), sac = add(m, 0, .9), ou = (a, b) => [0, 1, 2].map(i => c[i] + x[i] * a + y[i] * b - f[i] * .7);
+  if (e < .5) { const k = back(seg(t - t0, .2, .9)) * (e > 0 ? 1 - seg(e, 0, .5) : 1); if (k > .02) R.sprite(T.glow(R), { p: ou(0, 3.05), s: pas * n * 1.25 * k, c: '#fff0b8', a: .5, bias: -4 }); }
+  items.forEach((o, i) => {
+    const j = i - (n - 1) / 2, but = ou(j * pas, 3.05 + (i % 2 ? .2 : -.12) * pas - j * j * pas * .05 + sin(t * 2 + i * 1.3) * .06), u = seg(t - t0, .35 + i * .16, .95 + i * .16), pris = i === sel && e >= 0; let p = [0, 1, 2].map(k => lerp(sac[k], but[k], smooth(u))), s = back(u), bulle = 1; if (u <= 0) return; p[1] += bell(u) * .7;
+    if (e >= 0 && !pris) { const w = inC(seg(e, i * .05, .4 + i * .05)); if (w >= 1) return; p = [0, 1, 2].map(k => lerp(p[k], sac[k], w)); p[1] += bell(w) * .5; s *= 1 - w * .85; bulle = 1 - w; }
+    if (pris) { const tete = add(h, 0, 2.75), w = smooth(seg(e, .35, .95)), z = inC(seg(e, 1.5, 1.8)); if (z >= 1) return; p = [0, 1, 2].map(k => lerp(lerp(p[k], tete[k], w), h[k] + (k === 1 ? 1 : 0), z)); p[1] += bell(w) * .9; s *= (1 + .45 * back(seg(e, 0, .35))) * (1 - z * .9); bulle = 1 - seg(e, 0, .2); rayons(R, { p, t, s: 3.2 * back(seg(e, 0, .4)) * (1 - z), a: .8 }); }
+    drawObjet(R, { id: o.id, p, t: t + i * .6, s: s * g * .72 * (o.no ? .85 : 1) });
+    if (bulle > .02) {
+      R.draw(R.ball, { p, s: g * 1.18 * s, c: o.no ? '#b9b4cc' : ['#ffd36e', '#8fe3ff', '#ffa8cf', '#b9f08a'][i % 4], a: .26 * bulle, glow: .7, shadow: false }); R.sprite(T.glow(R), { p: [0, 1, 2].map(k => p[k] - x[k] * g * .3 + y[k] * g * .34 - f[k] * .5), s: g * .4 * s, a: .9 * bulle, bias: 4 });
+      if (o.p && u >= 1) { const q = [0, 1, 2].map(k => p[k] - y[k] * g * .82 - f[k] * .5), z = back(seg(t - t0, .95 + i * .16, 1.25 + i * .16)) * bulle; R.sprite(R.text(String(o.p), { color: o.no ? '#ff9aa6' : '#ffffff', stroke: o.no ? '#6d0f2a' : '#5a2d00' }), { p: [0, 1, 2].map(k => q[k] + x[k] * g * .2), s: g * .52 * z, bias: 6 }); drawPiece(R, { p: [0, 1, 2].map(k => q[k] - x[k] * g * .24), r: t * 2 + i, s: g * .36 * z }); }
+    }
+    if (u > .02 && u < 1) etincelles(R, { p, t: t * 1.6 + i, n: 4, s: .5 });
+  });
+  if (sel >= 0 && e >= 0) {
+    const v = items[sel].p; if (v) { drawPieces(R, { p: h, to: m, t0: tc, t, n: -v, label: false }); const k = seg(e, .05, 1.3); if (k > 0 && k < 1) R.sprite(R.text('−' + v, { color: '#ff8a96', stroke: '#6d0f2a' }), { p: [0, 1, 2].map(q => h[q] - x[q] * .1 + y[q] * (1.2 + outC(k) * .5) - f[q] * 1.7), s: .62 * back(cl(k * 5)) * (1 - inC(seg(k, .75, 1))), bias: 8 }); }
+    eclats(R, { p: add(h, 0, 2.75), k: seg(e, .9, 1.7), n: 16, s: 1.1 }); onde(R, { p: h, k: seg(e, .95, 1.5), s: 2.6, c: '#ffe27a' });
+  }
 }
 
 /* ================================================================ les objets */
@@ -749,7 +759,7 @@ export function scenePodium(R, o0) {
 
 /* ================================================================ préparation */
 const LOURD = [
-  (R, p) => drawBaron(R, { p, t: 1 }), (R, p) => drawVoleur(R, { p, t: 1 }), (R, p) => drawMarchand(R, { p, t: 1 }), (R, p) => drawEtal(R, { p, t: 1 }), (R, p) => sceneRoue(R, { u: .5, items: [{ l: 'a' }, { l: 'b' }], i: 0, p }),
+  (R, p) => drawBaron(R, { p, t: 1 }), (R, p) => drawVoleur(R, { p, t: 1 }), (R, p) => drawMarchand(R, { p, t: 1 }), (R, p) => sceneRoue(R, { u: .5, items: [{ l: 'a' }, { l: 'b' }], i: 0, p }),
   ...OBJETS.map(id => (R, p) => drawObjet(R, { id, p, t: 1 })), (R, p) => { drawEtoile(R, { p, t: 1 }); drawPieces(R, { p, t: .3, n: 1 }); drawFleche(R, { p, dir: 0, t: 1 }); }, ...['normal', 'double', 'triple', 'pipe', 'tortue'].map(kind => (R, p) => drawDe(R, { p, t: 1, kind })),
 ];
 /** À appeler entre begin et end, une valeur de i par image : dessine hors de vue pour fabriquer les formes et les images. */

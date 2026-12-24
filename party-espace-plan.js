@@ -1,5 +1,6 @@
 // party-espace-plan.js — « Station Zinzin », la carte spatiale de Duo Party : les cases, les planètes et les textes. Aucun dessin ici (voir party-espace.js).
 //   plan { id, name, e, phrase, nodes, spots, event, textes }   ·   ASTRES, surface(x, z) et ZONE servent au décor
+import { allege } from './party-cases.js';
 const TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
 
 /** Les planètes : centre (x, z), rayon R, hauteur du sommet y, creux b entre le sommet et l'équateur ; e = rondeur (grand = sommet plat). */
@@ -64,7 +65,12 @@ const spots = { depart: 0, shop: [3, 26, 46], voleur: [13, 56], banque: [20, 62]
 const textes = { // [émoji, bonne issue, mauvaise issue]
   volcan: ['☄️', ['Canon à comètes !', 'Pluie d\'or : 10 pièces ici, 4 pour les autres'], ['Canon à comètes !', 'Boum ! Atterrissage au pif']],
   pont: ['🕳️', ['Le trou noir éternue', 'Il recrache 8 pièces pleines de bave'], ['Le trou noir a un petit creux', '5 pièces avalées, retour au départ']],
-  vague: ['🌬️', ['Vent solaire !', 'Il apporte 8 pièces toutes chaudes'], ['Vent solaire !', 'Brushing raté et 4 cases en arrière']],
+  vague: ['🌬️', ['Vent solaire !', 'Il apporte 8 pièces toutes chaudes'], ['Vent solaire !', 'Brushing raté et 3 cases en arrière']],
   tornade: ['🌀', ['Téléporteur en panne', 'Tout le monde change de place'], ['Téléporteur en panne', 'Tout le monde change de place']],
 };
-export const plan = { id: 'espace', name: 'Station Zinzin', e: '🚀', phrase: 'Ici, même les vaches prennent la soucoupe.', nodes, spots, event, textes };
+/** Carte d'origine : 95 points. */
+export const fin = { id: 'espace', name: 'Station Zinzin', e: '🚀', phrase: 'Ici, même les vaches prennent la soucoupe.', nodes, spots, event, textes };
+/** La carte jouée : 54 cases. */
+export const plan = allege(fin, `0:depart 1:bleu* 3:pass 5:event.vague 7:objet 9:rouge 11:bleu* 13:pass 15:bleu 17:bleu* 18:bleu* 20:pass 22:bleu* 24:event.vague 26:pass 27:bleu* 29:bleu 31:rouge 33:chance 35:bleu* 36:event.volcan 38:bleu
+  40:baron 41:rouge 43:bleu* 44:duel 46:pass 48:chance 49:rouge 51:bleu* 53:bleu* 54:objet 56:pass 58:baron 60:event.tornade 62:pass 64:bleu*
+  66:rouge 68:event.pont 70:event.tornade 72:bleu* 74:event.pont 76:bleu* 78:objet 80:chance 82:bleu* 83:objet 84:chance 86:objet 87:bleu* 89:duel 90:rouge 92:event.volcan 94:bleu*`);
