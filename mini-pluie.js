@@ -9,6 +9,7 @@
 //         disparaissent à l'heure prévue. Dalles : ils ont leur petit radeau à eux, au fond, qui finit de tomber à leur score.
 import { rng, r2, clamp, lerp, ease } from './duel.js';
 import { drawPerso, mix, TEAM } from './gl3d.js';
+import { teinte } from './mini-ciel.js';
 
 const TAU = Math.PI * 2, r1 = x => Math.round(x * 10) / 10, hyp = (a, b) => Math.sqrt(a * a + b * b); // sqrt est exact partout, Math.hypot non : même calcul sur Safari et Chrome
 const back = k => { k = clamp(k, 0, 1) - 1; return 1 + k * k * (2.7 * k + 1.7); }; // arrivée qui dépasse un peu
@@ -105,12 +106,21 @@ function forecast(seed) {
     let x, z; for (let i = 0; i < 12; i++) { x = (r() * 2 - 1) * (LX - .2); z = (r() * 2 - 1) * (LZ - .2); if (hyp(x, z) > .8 && free(x, z, t, d) && free(-x, -z, t, d)) break; }
     const s = r() < .5 ? 1 : -1; add(k, t, x * s, z * s); add(k, t + gap, -x * s, -z * s);
   };
-  for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, s = Math.sin(a); add('p', 12.4 + Math.abs(i - 8) * .07, r2(s * s * s * 2.7), r2(-(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * .17)); } // un cœur de pièces
-  add('g', 13.2, 0, 0); add('g', 5.2, 0, (r() - .5) * 5); add('g', 17.2, 0, (r() - .5) * 5);
-  for (const t of [8.6, 15.6, 20]) pair('g', t, 1.4);
-  for (let t = 22.6; t < 27; t += .85) pair('g', t, 1.1, .2);                       // le bouquet final
-  for (let t = .9; t < 27.2; t += lerp(.82, .5, t / RAIN)) if (Math.abs(t - 12.4) > 1) pair('p', t, 1.15, .22);
-  for (let t = 3.8; t < 26.6; t += lerp(2.3, 1.15, t / RAIN)) pair('b', t, 1.1, .5);
+  const H = 7 + r() * 10, shape = Math.floor(r() * 4), turn = r() * TAU, late = r() < .5; // un dessin de pièces, à un moment et d'une forme jamais pareils
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * TAU, s = Math.sin(a), q = 1 + .45 * Math.cos(5 * a), [x, z] = [
+      () => [s * s * s * 2.7, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * .17], // un cœur
+      () => [s * 2.7, Math.cos(a) * 2.7],                                                                               // un anneau
+      () => [Math.sin(a + turn) * q * 1.95, Math.cos(a + turn) * q * 1.95],                                             // une fleur
+      () => [(i % 2 ? 1 : -1) * (i < 8 ? 1.1 : 2.6), (i % 8 - 3.5) * .95]][shape]();                                    // des allées
+    add('p', H + (late ? Math.abs(i - 8) : i / 2) * .07, r2(x), r2(z));
+  }
+  add('g', H + .8, 0, 0); for (let k = 0; k < 2; k++) add('g', 3 + r() * 5 + k * 11, 0, (r() - .5) * 8);
+  for (let k = 0; k < 3; k++) pair('g', 5 + k * 5.4 + r() * 4, 1.4);
+  const B0 = 20.8 + r() * 2.4, fast = .88 + r() * .26, mines = .82 + r() * .4, storm = 6 + r() * 14;
+  for (let t = B0; t < Math.min(27, B0 + 4.4); t += .85) pair('g', t, 1.1, .2);     // le bouquet final
+  for (let t = .5 + r() * .7; t < 27.2; t += lerp(.82, .5, t / RAIN) * fast * (.8 + r() * .4)) if (Math.abs(t - H) > 1) pair('p', t, 1.15, .1 + r() * .3);
+  for (let t = 2.6 + r() * 2.4; t < 26.6; t += lerp(2.3, 1.15, t / RAIN) * mines * (.75 + r() * .5) * (Math.abs(t - storm) < 1.6 ? .5 : 1)) pair('b', t, 1.1, .3 + r() * .4); // et une averse de bombes
   return L.sort((a, b) => a.t - b.t);
 }
 /** Un robot sous la pluie : parcours complet calculé d'avance (pas de 0,05 s). Le niveau règle la vitesse, l'attention, les hésitations et la prudence. */
@@ -141,7 +151,7 @@ function pluie(stage, { seed, bots = [] }) {
   const side = w => (w === 'a' ? -1.9 : 1.9), me = actor(side(I), 1), P = peer(side(O), 1);
   let score = 0, his = 0, stun = 0, safe = 0, joyT = 0, hisJoy = 0, hisStun = 0, T = 0, last = 0, over = false, pig = 0, pigV = 0, told = 0, sec = 99, scorch = [];
   const crew = bots.map(({ w, level }) => { const B = rainBot(seed, level, w), m = actor(B.path[0], B.path[1]); for (const [i, at] of B.picks) items[i].bt = Math.min(items[i].bt ?? 99, at); return { w, B, m, p: 0, h: 0, stun: 0, joy: 0, n: 0 }; });
-  const env = { sky: [.66, .7, .86], ground: [.42, .38, .46], sun: [.62, .56, .44], dir: [.35, 1, .3], fog: '#4cc3ee', near: 26, far: 60, bg: ['#4cc3ee', '#2aa7de'], shadow: 10, at: [0, 0, -.6] };
+  const env = teinte({ sky: [.66, .7, .86], ground: [.42, .38, .46], sun: [.62, .56, .44], dir: [.35, 1, .3], fog: '#4cc3ee', near: 26, far: 60, bg: ['#4cc3ee', '#2aa7de'], shadow: 10, at: [0, 0, -.6] }, seed);
 
   function hurt(it, d) {
     const lost = Math.min(3, score), k = d > .05 ? 1 / d : 0; score -= lost; stun = 1.15; safe = 2.2; joyT = 0;
@@ -267,11 +277,12 @@ const HEX = Array.from({ length: 6 }, (_, i) => [Math.cos((i + .5) * TAU / 6), M
 /** Distance au bord d'une dalle : ≤ 0 dedans. */
 const edge = (dx, dz) => Math.max(Math.abs(dx), Math.abs(dx) * .5 + Math.abs(dz) * .866) - HW / 2;
 const shaky = w => lerp(1.15, .6, clamp(w / 34, 0, 1)); // durée du tremblement avant la chute
-/** Les dalles et l'heure où chacune se met à trembler toute seule : des bords vers un refuge tiré au sort, de plus en plus vite, tout est tombé avant 37 s. */
+/** Les dalles et l'heure où chacune se met à trembler toute seule : quatre façons de s'effondrer, tirées au sort, de plus en plus vite, tout est tombé avant 37 s. */
 function floor(seed) {
   const r = rng(seed + '|dalles'), L = ROWS.flatMap((n, j) => Array.from({ length: n }, (_, i) => ({ x: (i - (n - 1) / 2) * HW, z: (j - 4) * HR * 1.5, c: (i + j * 2) % 3, h: [], w: 0, dip: 0, heat: 0, told: 0 })));
-  const fx = (r() * 2 - 1) * 2, fz = (r() * 2 - 1) * 3;
-  L.map(q => [q, hyp(q.x - fx, q.z - fz) + r() * 4.2]).sort((a, b) => b[1] - a[1]).forEach(([q], k) => { q.s = q.w = r2(4.5 + 31.5 * (k / (L.length - 1)) ** .72); });
+  const fx = (r() * 2 - 1) * 2.6, fz = (r() * 2 - 1) * 4, m = Math.floor(r() * 4), a = r() * TAU, sx = r() < .5 ? -1 : 1, noise = 2.5 + r() * 2.5;
+  const key = [q => hyp(q.x - fx, q.z - fz), q => 5 + (q.x * Math.sin(a) + q.z * Math.cos(a)) * .75, q => Math.min(hyp(q.x - fx, q.z - 3.4), hyp(q.x + fx, q.z + 3.4)) * 1.3, q => Math.abs(q.x * sx * .8 + q.z * .6) * 1.5][m]; // vers un refuge, en vague, vers deux îlots, ou vers une diagonale
+  L.map(q => [q, key(q) + r() * noise]).sort((a, b) => b[1] - a[1]).forEach(([q], k) => { q.s = q.w = r2(4.5 + 31.5 * (k / (L.length - 1)) ** .72); });
   return L;
 }
 
@@ -289,7 +300,7 @@ function dalles(stage, { seed, bots = [] }) {
   let out = null, win = null, hisOut = null, heard = 0, hisWin = false, warned = false, gone = false, hisGone = false, alone = null;
   // radeau d'un robot : 4 dalles qui tombent l'une après l'autre, la dernière à l'heure de son score
   const crew = bots.map(({ w, level }) => { const B = tileBot(seed, level, w), r = rng(`${seed}|radeau|${w}`), X = w === 'c' ? -2.5 : 2.5, q = RAFT.map(([x, z], i) => ({ x: X + x * HW, z: -9.1 + z * HR * 1.7, f: i === 3 ? B.score : B.score * (i + 1) / 4 + (r() - .5) * 1.4, c: i % 3, heat: 0, told: 0 })); return { w, B, q, m: actor(q[0].x, q[0].z), i: 0, out: false }; });
-  const env = { sky: [.7, .62, .88], ground: [.5, .32, .48], sun: [.66, .5, .42], dir: [.4, 1, .35], fog: '#ffa98f', near: 24, far: 46, bg: ['#5b3bb0', '#ffa98f'], shadow: 10, at: [0, 0, 0] };
+  const env = teinte({ sky: [.7, .62, .88], ground: [.5, .32, .48], sun: [.66, .5, .42], dir: [.4, 1, .35], fog: '#ffa98f', near: 24, far: 46, bg: ['#5b3bb0', '#ffa98f'], shadow: 10, at: [0, 0, 0] }, seed);
   const slab = R.geo('dalle-hexa', () => { // prisme hexagonal aux bords adoucis, dessus à y = 0
     const pos = [], nor = [], idx = [], L = [[HR - .13, 0], [HR - .04, -.09], [HR * .8, -.62]];
     const v = (p, n) => (pos.push(...p), nor.push(...n), pos.length / 3 - 1), at = (i, [r, y]) => [HEX[i % 6][0] * r, y, HEX[i % 6][1] * r];

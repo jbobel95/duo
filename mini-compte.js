@@ -4,6 +4,7 @@
 // Les robots ('c', 'd') sont calculés d'avance à partir de la graine : ils jouent à côté, sans rien prendre aux humains.
 import { rng, clamp, lerp, ease } from './duel.js';
 import { drawPerso, mix, skin, TEAM } from './gl3d.js';
+import { teinte } from './mini-ciel.js';
 
 const TAU = Math.PI * 2, { sin, cos, abs, min, max, floor, round, random } = Math;
 const sum = a => a.reduce((x, y) => x + y, 0);
@@ -113,24 +114,31 @@ const line = bots => ['a', ...bots.map(b => b.w), 'b'];
 const buzz = p => { try { navigator.vibrate?.(p); } catch { /* pas de vibreur */ } };
 
 /* ================================================================ 1. Compte les moutons */
-const SHOW = 6.3, ASK = 3.7, SEE = 2.85, LAP = SHOW + ASK + SEE;
-const HERD = [{ n: [4, 6], x: 'ch', lanes: 4, v: [2.7, 3.3], from: 5 }, { n: [7, 10], x: 'lchl', lanes: 5, v: [3.1, 4], from: 8 }, { n: [10, 14], x: 'llchlc', lanes: 6, v: [3.7, 4.9], from: 11 }];
+const SHOW = 6.7, ASK = 3.7, SEE = 2.85, LAP = SHOW + ASK + SEE;
+/** Qui l'on compte : [un, plusieurs, emoji]. */
+const QUI = { s: ['mouton', 'moutons', '🐑'], l: ['loup', 'loups', '🐺'], c: ['cochon', 'cochons', '🐷'] };
+/** Par passage : combien à compter et combien d'autres, selon que l'on compte les moutons ou un déguisement. */
+const HERD = [{ s: [3, 8], x: [1, 5], d: [2, 5], m: [3, 7] }, { s: [5, 12], x: [2, 7], d: [3, 8], m: [4, 9] }, { s: [8, 16], x: [3, 7], d: [4, 10], m: [5, 11] }];
 
-/** Les trois passages : [{ n: nombre de vrais moutons, all: [{ k genre, z, dir, v, t0, X, who }] }]. Un couloir = un sens et une vitesse : personne ne se cache derrière un autre. */
+/** Les trois passages : [{ q: qui compter, n: combien, all: [{ k genre, z, dir, v, t0, X, who }], from: départ du compteur, sky, cloud }]. Un couloir = un sens et une vitesse : personne ne se cache derrière un autre. */
 function herds(seed) {
-  const r = rng(seed + '|moutons');
-  return HERD.map(H => {
-    const n = H.n[0] + floor(r() * (H.n[1] - H.n[0] + 1)), kinds = [...'s'.repeat(n), ...H.x];
-    const lanes = Array.from({ length: H.lanes }, (_, i) => { const z = 3 - i * 9.3 / (H.lanes - 1); return { z, dir: r() < .5 ? 1 : -1, v: lerp(...H.v, r()), X: .28 * (13 - z) + .9, at: [] }; });
-    for (let i = kinds.length; i-- > 1;) { const j = floor(r() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
-    const all = kinds.map(k => {
-      let L, t0;
-      for (let i = 0; i < 90; i++) { L = lanes[floor(r() * lanes.length)]; t0 = .1 + r() * (SHOW - .25 - 2 * L.X / L.v); if (L.at.every(x => abs(x - t0) * L.v > 1.9)) break; }
-      L.at.push(t0); return { k, z: L.z, dir: L.dir, v: L.v, X: L.X, t0, hop: 7 + r() * 3, who: r() < .5 ? 'a' : 'b' };
+  const r = rng(seed + '|moutons'), int = ([a, b]) => a + floor(r() * (b - a + 1)), mixUp = l => { for (let i = l.length; i-- > 1;) { const j = floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+  const who = mixUp(['s', r() < .6 ? 's' : 'l', r() < .5 ? 'l' : 'c']), skies = mixUp([0, 1, 2, 3, 4, 5]); // toujours au moins un passage à moutons et un piège
+  return HERD.map((H, k) => {
+    const q = who[k], sheep = q === 's', n = int(sheep ? H.s : H.d), kinds = [...q.repeat(n)], bag = sheep ? 'llcch' : q === 'l' ? 'sssssch' : 'ssssslh';
+    for (let i = int(sheep ? H.x : H.m); i--;) kinds.push(bag[floor(r() * bag.length)]);
+    const N = kinds.length, nl = clamp(round(N / 3.2 + r()), 3, 6), v0 = 2.6 + N * .055 + r() * .4;
+    const lanes = Array.from({ length: nl }, (_, i) => { const z = 3 - i * 9.3 / (nl - 1); return { z, dir: r() < .5 ? 1 : -1, v: v0 * (.94 + r() * .3), X: .28 * (13 - z) + .9, at: [] }; });
+    mixUp(kinds);
+    const all = kinds.map(kd => {
+      let best = null; // la place la plus dégagée parmi des essais au hasard
+      for (let i = 0; i < 60; i++) { const L = lanes[floor(r() * nl)], t0 = .6 + r() * (SHOW - .7 - 2 * L.X / L.v), gap = min(9, ...L.at.map(x => abs(x - t0) * L.v)); if (!best || gap > best.gap) best = { L, t0, gap }; if (gap > 1.9) break; }
+      const { L, t0, gap } = best; L.at.push(t0); return { k: kd, z: L.z, dir: L.dir, v: L.v, X: L.X, t0, gap, hop: 7 + r() * 3, who: r() < .5 ? 'a' : 'b' };
     });
-    return { n, all };
+    const mid = sheep ? H.s : H.d; return { q, n, all, from: clamp(round((mid[0] + mid[1]) / 2 + r() * 4 - 2), 1, 14), sky: skies[k], cloud: r() < .35 ? { s: r() < .5 ? 1 : -1, v: 2.2 + r(), z: r() * 3 - 1.5 } : null };
   });
 }
+const nomDe = (q, n) => QUI[q][n > 1 ? 1 : 0];
 
 const award = (d, when) => ([10, 6, 3, 1][d] || 0) + (when && d < 2 ? round(3 * (1 - when / ASK)) : 0); // écart, secondes pour valider
 const verdictAt = n => .5 + n * .085; // le compte à voix haute est fini
@@ -174,7 +182,7 @@ function drawBeast(R, stage, { k, who }, { p, ry = 0, ph = 0, look = 0, s = 1, s
 function moutons(stage, { seed, bots = [] }) {
   const K = kit(stage, `${BAR}<div class="mc-say"></div><div class="mc-ask" hidden><div class="mc-time"><i></i></div><div class="mc-row"><button type="button" data-m="-1" aria-label="Un de moins">−</button><b></b><button type="button" data-m="1" aria-label="Un de plus">+</button></div><button type="button" class="mc-ok" data-m="0"></button></div>`, bots), { R, q } = K, { name } = stage, B = Object.fromEntries(bots.map(b => [b.w, botMoutons(seed, b.level, b.w)])), cast = line(bots);
   const plan = herds(seed), I = stage.me, O = stage.other;
-  const val = HERD.map(h => h.from), when = [0, 0, 0], pts = [-1, -1, -1], seen = [0, 0, 0]; // when = secondes pour valider (0 = pas validé), pts = -1 tant que ce n'est pas compté
+  const val = plan.map(h => h.from), when = [0, 0, 0], pts = [-1, -1, -1], seen = [0, 0, 0]; // when = secondes pour valider (0 = pas validé), pts = -1 tant que ce n'est pas compté
   let t = -9, T = 0, step = '', his = null, told = -1, cheer = '';
   const lock = i => { if (pts[i] >= 0) return; pts[i] = seen[i] ? award(abs(val[i] - plan[i].n), when[i]) : 0; };
   const mine = () => sum(pts.map(x => max(0, x)));
@@ -185,8 +193,8 @@ function moutons(stage, { seed, bots = [] }) {
     else { when[k] = max(.01, u - SHOW); stage.sfx('coin', .6); buzz(15); q('.mc-ask').classList.add('done'); stage.push(); }
   });
 
-  function scene(k, dt) {
-    const E = [{ bg: ['#4fb4ff', '#e4f6ff'], sun: [.66, .6, .46], fog: '#cdeeff', grass: '#6cc74e', path: '#7dd45c', dir: [.5, 1, .5] }, { bg: ['#ffb35c', '#ffe9b8'], sun: [.78, .56, .36], fog: '#ffe0ab', grass: '#a5cf4b', path: '#b9dc62', dir: [-.7, .8, .4] }, { bg: ['#2c2566', '#9b6fd0'], sun: [.5, .48, .7], fog: '#7f63b8', grass: '#4d9a78', path: '#5dac88', dir: [.4, 1, .6] }][k];
+  function scene(sky) {
+    const E = [{ bg: ['#4fb4ff', '#e4f6ff'], sun: [.66, .6, .46], fog: '#cdeeff', grass: '#6cc74e', path: '#7dd45c', dir: [.5, 1, .5] }, { bg: ['#ffb35c', '#ffe9b8'], sun: [.78, .56, .36], fog: '#ffe0ab', grass: '#a5cf4b', path: '#b9dc62', dir: [-.7, .8, .4] }, { bg: ['#2c2566', '#9b6fd0'], sun: [.5, .48, .7], fog: '#7f63b8', grass: '#4d9a78', path: '#5dac88', dir: [.4, 1, .6] }, { bg: ['#ff9fb0', '#ffe3d6'], sun: [.74, .56, .5], fog: '#ffd2cb', grass: '#8fcf74', path: '#a4dd86', dir: [.8, .7, .3] }, { bg: ['#9fd4f2', '#f3fbff'], sun: [.58, .6, .62], fog: '#e6f5ff', grass: '#cfe6ee', path: '#b7d5e2', dir: [-.4, 1, .5] }, { bg: ['#6f9ad6', '#ffd9a0'], sun: [.74, .58, .4], fog: '#f1c893', grass: '#d59a45', path: '#e4b35c', dir: [-.5, .9, .6] }][sky];
     R.cam = { pos: [sin(T * .3) * .25, 7.1, 12.4], look: [0, .75, -1.6], fov: 50 };
     R.env = { sky: [.64, .68, .84], ground: [.36, .34, .4], sun: E.sun, dir: E.dir, fog: E.fog, near: 20, far: 60, bg: E.bg, shadow: 11, at: [0, 0, -1.5] };
     R.begin();
@@ -203,7 +211,7 @@ function moutons(stage, { seed, bots = [] }) {
     R.draw(R.box, { p: [.1, 1.2, -13.5], s: [3, 2.6, 2.4], c: '#e2553f' }); // la grange
     R.draw(R.extrude('mc-toit', [[-1.8, 0], [1.8, 0], [1.1, 1], [0, 1.45], [-1.1, 1]], 2.7), { p: [.1, 2.45, -13.5], c: '#6b3a4a' });
     R.draw(R.box, { p: [.1, .85, -12.25], s: [1.2, 1.7, .1], c: '#fff4df' });
-    if (k === 2) { R.draw(B, { p: [2.6, 8.2, -34], s: 2.8, c: '#fff6cf', glow: 1, shadow: false }); }
+    if (sky === 2) { R.draw(B, { p: [2.6, 8.2, -34], s: 2.8, c: '#fff6cf', glow: 1, shadow: false }); }
   }
 
   function frame(dt, now, running) {
@@ -220,23 +228,23 @@ function moutons(stage, { seed, bots = [] }) {
     /* textes */
     for (const w of 'ab') { const s = w === I ? mine() : his ? sum(his.p.map(x => max(0, x))) : 0; if (ph !== 'see' || told > H.n) K.put('.mc-' + w, label(stage, w) + s, 'hop'); }
     for (const w in B) K.put('.mc-' + w, label(stage, w) + B[w].at(t), 'hop');
-    K.put('.mc-mid', t < 0 ? '' : `Troupeau ${k + 1}/3`);
+    K.put('.mc-mid', t < 0 ? '' : `${k + 1}/3 · ${QUI[H.q][2]}`);
     q('.mc-say').classList.toggle('big', ph === 'see');
-    if (ph === 'intro') K.put('.mc-say', 'Seuls les vrais moutons comptent !');
-    if (ph === 'run') K.put('.mc-say', u < 1 ? ['Compte bien…', 'Plus vite !', 'Tout le troupeau !'][k] : '', u < 1 ? 'mc-pop' : '');
+    if (ph === 'intro') K.put('.mc-say', `D'abord, compte les ${QUI[H.q][1]} !`);
+    if (ph === 'run') K.put('.mc-say', u < 1.9 ? `Compte les ${QUI[H.q][1]} ${QUI[H.q][2]}` : '', u < 1.9 ? 'mc-pop' : '');
     if (ph === 'ask') {
-      K.put('.mc-say', his?.w[k] ? `${name(O)} a répondu !` : 'Combien de moutons ?', 'mc-pop');
+      K.put('.mc-say', his?.w[k] ? `${name(O)} a répondu !` : `Combien de ${QUI[H.q][1]} ?`, 'mc-pop');
       K.put('.mc-ok', when[k] ? '🔒 C\'est noté' : 'C\'est ça !'); q('.mc-time i').style.transform = `scaleX(${clamp(1 - (u - SHOW) / ASK, 0, 1)})`;
     }
     if (!R) return;
     /* pré et animaux */
-    scene(k, dt);
+    scene(H.sky);
     if (ph === 'intro') {
       const f = t < -5 ? 1 : back((t + 3.4) * 2);
-      [['s', 0, 1.7, '✅'], ['l', -1.6, 3.9, '❌'], ['c', 0, 4.3, '❌'], ['h', 1.6, 3.9, '❌']].forEach(([b, x, z, e], i) => {
+      [[H.q, 0, 1.7, '✅'], ...['s', 'l', 'c', 'h'].filter(x => x !== H.q).map((x, i) => [x, i * 1.6 - 1.6, i === 1 ? 4.3 : 3.9, '❌'])].forEach(([b, x, z, e], i) => {
         const y = abs(sin(T * 4 + i)) * .16;
-        drawBeast(R, stage, { k: b, who: O }, { p: [x, y, z], ry: sin(T * 1.3 + i) * .5, s: (b === 's' ? 1.45 : .92) * max(.01, f), t: T });
-        R.sprite(R.emoji(e), { p: [x + (b === 's' ? .85 : .45), y + (b === 's' ? 2.2 : 1.6), z], s: .62 * f, bias: 5 });
+        drawBeast(R, stage, { k: b, who: O }, { p: [x, y, z], ry: sin(T * 1.3 + i) * .5, s: (i ? .92 : 1.45) * max(.01, f), t: T });
+        R.sprite(R.emoji(e), { p: [x + (i ? .45 : .85), y + (i ? 1.6 : 2.2), z], s: .62 * f, bias: 5 });
       });
     }
     if (ph === 'run') {
@@ -244,7 +252,7 @@ function moutons(stage, { seed, bots = [] }) {
         const d = (u - b.t0) * b.v; if (d < 0 || d > 2 * b.X) continue;
         const h = abs(sin(u * b.hop)); drawBeast(R, stage, b, { p: [b.dir * (d - b.X), h * .34, b.z], ry: b.dir * Math.PI / 2, look: -b.dir * .75, ph: u * b.hop * 2, sq: .9 + h * .16, t: T });
       }
-      if (k === 2) for (const [x, y, s] of [[0, 0, 2.6], [1.3, -.2, 2], [-1.3, -.2, 1.9], [.4, .6, 1.8]]) R.draw(R.ball, { p: [8 - u * 2.6 + x, 2.5 + y * .7, 1 + y], s: [s, s * .62, s], c: '#ffffff', a: .82 }); // un nuage gênant
+      if (H.cloud) for (const [x, y, s] of [[0, 0, 2.6], [1.3, -.2, 2], [-1.3, -.2, 1.9], [.4, .6, 1.8]]) R.draw(R.ball, { p: [H.cloud.s * (8 - u * H.cloud.v) + x, 2.5 + y * .7, 1 + H.cloud.z + y], s: [s, s * .62, s], c: '#ffffff', a: .82 }); // un nuage gênant
     }
     if (ph === 'ask') { // les retardataires… personne ! une fleur qui danse et de la poussière
       for (let i = 0; i < 5; i++) R.sprite(R.emoji('🦋'), { p: [sin(T * .9 + i * 2) * 2.4, 1.3 + sin(T * 3 + i) * .4, -1 - i * 1.2 + cos(T + i)], s: .42, rot: sin(T * 9 + i) * .3 });
@@ -253,11 +261,11 @@ function moutons(stage, { seed, bots = [] }) {
       const wide = [1.05, 1.22, 1.36][bots.length], size = [.9, .76, .64][bots.length], v = ph === 'fin' ? 99 : u - SHOW - ASK, n = min(H.n, floor((v - .15) / .085) + 1), cols = H.n > 9 ? 5 : H.n > 4 ? 4 : 3, rows = Math.ceil(H.n / cols);
       for (let i = 0; i < n; i++) {
         const row = floor(i / cols), inRow = min(cols, H.n - row * cols), f = back((v - .15 - i * .085) * 5), hop = v > .4 + H.n * .085 ? abs(sin(T * 7 + i * .7)) * .3 : 0;
-        drawBeast(R, stage, { k: 's', who: 'a' }, { p: [(i % cols - (inRow - 1) / 2) * 1.22, hop, 1.6 - (rows - 1 - row) * 1.75], ry: sin(T * 2 + i) * .25, s: max(.01, f) * .92, t: T });
+        drawBeast(R, stage, { k: H.q, who: 'a' }, { p: [(i % cols - (inRow - 1) / 2) * 1.22, hop, 1.6 - (rows - 1 - row) * 1.75], ry: sin(T * 2 + i) * .25, s: max(.01, f) * .92, t: T });
       }
-      H.all.filter(b => b.k !== 's').forEach((b, i, l) => drawBeast(R, stage, b, { p: [(i - (l.length - 1) / 2) * 1.35, 0, -6.6], ry: sin(T * 9 + i * 2) * .22, s: .95, t: T })); // les intrus, penauds, au fond
+      H.all.filter(b => b.k !== H.q).forEach((b, i, l) => { const m = l.length > 6 ? Math.ceil(l.length / 2) : l.length, row = floor(i / m), w = min(m, l.length - row * m); drawBeast(R, stage, b, { p: [(i % m - (w - 1) / 2) * 1.35, 0, -5.4 - row * 1.5], ry: sin(T * 9 + i * 2) * .22, s: .95, t: T }); }); // les intrus, penauds, au fond
       if (n > told && n <= H.n && ph === 'see') { if (n > 0) stage.sfx('tick', .7); told = max(0, n); }
-      K.put('.mc-say', n > 0 ? `${n} mouton${n > 1 ? 's' : ''}` : '…', n === H.n ? 'mc-pop' : '');
+      K.put('.mc-say', n > 0 ? `${n} ${nomDe(H.q, n)}` : '…', n === H.n ? 'mc-pop' : '');
       const end = verdictAt(H.n);
       if (v > end && told === H.n) { // verdict
         told = 99; const good = val[k] === H.n; stage.sfx(good ? 'star' : pts[k] ? 'coin' : 'bad'); buzz(good ? [20, 40, 20] : 20);
@@ -277,19 +285,23 @@ function moutons(stage, { seed, bots = [] }) {
 }
 
 /* ================================================================ 2. Duel de réflexes */
-const FAUX = [['FEUILLE !', '🍁'], ['FEUTRE !', '🖍️'], ['JEU !', '🎲'], ['BLEU !', '🔵'], ['NŒUD !', '🎀'], ['PNEU !', '🚗'], ['CHEVEU !', '💇'], ['BŒUF !', '🐮'], ['ŒUFS !', '🥚'], ['QUEUE LEU LEU !', '🐥'], ['MONSIEUR !', '🎩'], ['CREUX !', '🕳️']];
+const FAUX = [['FEUILLE !', '🍁'], ['FEUTRE !', '🖍️'], ['JEU !', '🎲'], ['BLEU !', '🔵'], ['NŒUD !', '🎀'], ['PNEU !', '🚗'], ['CHEVEU !', '💇'], ['BŒUF !', '🐮'], ['ŒUFS !', '🥚'], ['QUEUE LEU LEU !', '🐥'], ['MONSIEUR !', '🎩'], ['CREUX !', '🕳️'], ['DEUX !', '✌️'], ['YEUX !', '👀'], ['FLEUR !', '🌸'], ['PEUR !', '👻'], ['FÊTE !', '🎉'], ['FENÊTRE !', '🪟'], ['FESSES !', '🍑'], ['FROMAGE !', '🧀']];
 const WAIT = 1200, TAIL = 3; // délai pour réagir (ms) · secondes entre le signal et la manche suivante
 const worth = ms => (ms > 0 ? clamp(round((WAIT - ms) / 10), 0, 100) : 0); // 200 ms ou moins = 100, 1,2 s = 0
 
 /** Cinq manches : { at: début, sig: signal (s depuis le début de la manche), faux: [[quand, mot, emoji]…], roll }. 34 s au plus. */
 function standoffs(seed) {
   const r = rng(seed + '|duel'), mixUp = l => { for (let i = l.length; i-- > 1;) { const j = floor(r() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
-  const words = mixUp([...FAUX]), many = mixUp([0, 1, 2, 2]); let at = 0;
-  return [1, ...many].map(n => {
-    const m = { at, faux: [], roll: r() < .6 }; let c = 1;
-    for (; n--;) { const d = c + r() * .5; m.faux.push([d, ...words.pop()]); c = d + .85; }
-    m.sig = c + (m.faux.length ? r() * .9 : .5 + r() * 1.6); at += m.sig + TAIL; m.end = at; return m;
-  });
+  const words = mixUp([...FAUX]), LONG = 34.4; let out;
+  do { // de 0 à 3 faux mots par manche, 4 à 8 en tout, jamais prévisible ; on retire si c'est trop long
+    const n = [0, 0, 0, 0, 0], w = [...words]; for (let k = 4 + floor(r() * 5); k > 0;) { const i = floor(r() * 5); if (n[i] < 3) { n[i]++; k--; } }
+    let at = 0; out = n.map(f => {
+      const m = { at, faux: [], roll: r() < .6 }; let c = .8 + r() * .5;
+      for (; f--;) { const d = c + r() * .7; m.faux.push([d, ...w.pop()]); c = d + .85; }
+      m.sig = c + (m.faux.length ? r() * 1.1 : .4 + r() * 2.2); at += m.sig + TAIL; m.end = at; return m;
+    });
+  } while (out[4].end > LONG);
+  return out;
 }
 
 /** Un robot au duel : { r: [ms ou -1], when: [secondes dans la manche], score, at }. Environ 420, 300 et 230 ms, et parfois un départ trop tôt. */
@@ -303,6 +315,7 @@ function botDuel(seed, level, w) {
 }
 
 function reflexes(stage, { seed, bots = [] }) {
+  let lum = null;
   const K = kit(stage, `${BAR}<div class="mc-red" hidden></div><div class="mc-sig"></div><div class="mc-say"></div><div class="mc-res" hidden>${[stage.me, stage.other, ...bots.map(b => b.w)].map(w => `<div class="p-${w} mc-r${w}${'cd'.includes(w) ? ' bot' : ''}"><small></small><b></b><u></u></div>`).join('')}</div>`, bots), { R, q } = K, { name } = stage, B = Object.fromEntries(bots.map(b => [b.w, botDuel(seed, b.level, b.w)])), cast = [stage.me, stage.other, ...bots.map(b => b.w)];
   const plan = standoffs(seed), I = stage.me, O = stage.other, last = plan[4].end;
   const res = [0, 0, 0, 0, 0]; let his = [0, 0, 0, 0, 0]; // 0 = rien encore · ms de réaction · -1 trop tôt · -2 pas tiré
@@ -338,7 +351,7 @@ function reflexes(stage, { seed, bots = [] }) {
   function scene() {
     zoom = ease(zoom, done ? 1 : lit && !done ? .5 : 0, .016, .25);
     R.cam = { pos: [sin(T * .25) * .18 - .1, 2.75 - zoom * .25, 8.1 - zoom * .9], look: [.1, 1.2, -2], fov: 50 };
-    R.env = { sky: [.72, .6, .62], ground: [.5, .34, .3], sun: [.8, .56, .34], dir: [-.75, .85, .35], fog: '#ffb877', near: 14, far: 105, bg: ['#f0587a', '#ffc879'], shadow: 8, at: [0, 0, -1] };
+    R.env = lum ||= teinte({ sky: [.72, .6, .62], ground: [.5, .34, .3], sun: [.8, .56, .34], dir: [-.75, .85, .35], fog: '#ffb877', near: 14, far: 105, bg: ['#f0587a', '#ffc879'], shadow: 8, at: [0, 0, -1] }, seed);
     R.begin();
     const B = R.box, r = rng('ville');
     R.draw(R.ball, { p: [.8, 5.5, -70], s: 17, c: '#fff0b0', glow: 1, shadow: false }); // le soleil couchant
@@ -433,13 +446,13 @@ const PLAY = 25;
 
 /** Toutes les sorties : [{ h: trou, k: genre, t0, d: durée }]. */
 function digs(seed) {
-  const r = rng(seed + '|taupes'), busy = holes.map(() => 0), list = []; let at = .5, love = -9;
+  const r = rng(seed + '|taupes'), busy = holes.map(() => 0), list = [], G = [['amour', .09 + r() * .09], ['coeur', .06 + r() * .12], ['casque', .1 + r() * .18], ['or', .03 + r() * .07]], beat = .88 + r() * .24, twin = .08 + r() * .2, ph = r() * TAU; let at = .4 + r() * .5, love = -9; // chaque jardin a ses habitués, son rythme et ses coups de feu
   while (at < 23.9) {
-    const f = at / PLAY, x = r(), n = list.length; let k = n < 3 ? 'taupe' : n === 3 ? 'casque' : n === 5 ? 'coeur' : n === 7 ? 'amour' : x < .13 ? 'amour' : x < .25 ? 'coeur' : x < .45 ? 'casque' : x < .52 ? 'or' : 'taupe';
+    const f = at / PLAY, x = r(); let k = 'taupe', c = 0; for (const [g, p] of G) if (x < (c += p)) { k = g; break; }
     if (k === 'amour') { if (at - love < 2.2) k = 'taupe'; else love = at; } // jamais deux à la fois
     const d = min(PLAY - .2 - at, lerp(1.65, .95, f) * ({ casque: 1.35, or: .72, amour: 1.2 }[k] || 1)), free = holes.map((_, i) => i).filter(i => busy[i] < at), h = free[floor(r() * free.length)];
     if (h != null) { list.push({ h, k, t0: at, d }); busy[h] = at + d + .4; }
-    at += lerp(.7, .34, f) * (.75 + r() * .5) * (r() < .16 ? .15 : 1); // parfois deux d'un coup
+    at += lerp(.7, .34, f) * beat * (1 + .28 * sin(at * .75 + ph)) * (.7 + r() * .6) * (r() < twin ? .15 : 1); // parfois deux d'un coup
   }
   return list;
 }
@@ -459,6 +472,7 @@ function botTaupes(seed, level, w) {
 }
 
 function taupes(stage, { seed, bots = [] }) {
+  let lum = null;
   const K = kit(stage, `${BAR}<div class="mc-say"></div><div class="mc-leg"><span>Taupe +1</span><span>⛑️ 2 coups +3</span><span>❤️ +2</span><span class="no"></span></div>`, bots), { R, q } = K, { name } = stage, B = Object.fromEntries(bots.map(b => [b.w, { ...botTaupes(seed, b.level, b.w), next: 0 }])), cast = line(bots);
   const plan = digs(seed).map(m => ({ ...m, hits: 0, out: 0 })), I = stage.me, O = stage.other, face = { a: 0, b: 0, c: 0, d: 0 }; // out = moment où je l'ai eue
   q('.no').textContent = `Surtout pas ${name(O)} ! −3`;
@@ -525,7 +539,7 @@ function taupes(stage, { seed, bots = [] }) {
   }
   function scene() {
     R.cam = { pos: [0, 12.6, 9.6], look: [0, 0, -1.05], fov: 50 };
-    R.env = { sky: [.66, .7, .8], ground: [.38, .34, .36], sun: [.66, .58, .42], dir: [-.55, 1, .35], fog: '#bfe8ff', near: 26, far: 60, bg: ['#5bb8ff', '#d9f1ff'], shadow: 9, at: [0, 0, -1.4] };
+    R.env = lum ||= teinte({ sky: [.66, .7, .8], ground: [.38, .34, .36], sun: [.66, .58, .42], dir: [-.55, 1, .35], fog: '#bfe8ff', near: 26, far: 60, bg: ['#5bb8ff', '#d9f1ff'], shadow: 9, at: [0, 0, -1.4] }, seed);
     R.begin(); const r = rng('jardin'), B = R.ball;
     R.draw(R.box, { p: [0, -.5, -10], s: [60, 1, 60], c: '#62c24d', shadow: false });
     R.draw(weld(R, 'tonte', () => [-4.4, 0, 4.4].map(z => [R.box, [0, .004, z], [60, .02, 2.2]])), { c: '#70d058', shadow: false });
@@ -575,7 +589,7 @@ function taupes(stage, { seed, bots = [] }) {
 }
 
 export const MINIS = [
-  { id: 'moutons', name: 'Compte les moutons', e: '🐑', rule: 'Compte les vrais moutons, pas les intrus déguisés !', d: 40, create: moutons, bot: botMoutons },
+  { id: 'moutons', name: 'Compte les moutons', e: '🐑', rule: 'Compte ceux qu\'on te demande, pas les autres !', d: 40, create: moutons, bot: botMoutons },
   { id: 'duel', name: 'Duel de réflexes', e: '🤠', rule: 'Touche dès que tu lis « FEU ! »… et surtout pas avant.', d: 35, create: reflexes, bot: botDuel },
   { id: 'taupes', name: 'Tape-taupes', e: '🔨', rule: 'Tape les taupes et les cœurs, jamais ton amour !', d: 26, create: taupes, bot: botTaupes },
 ];

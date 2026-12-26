@@ -1,7 +1,7 @@
 // party.js — « Duo Party » : jeu de plateau 3D à deux (et jusqu'à deux robots). On lance le dé, on avance sur l'île, on achète des étoiles, un mini-jeu finit chaque tour.
 //
 // Données (collection `games`). Règle : un enregistrement n'a jamais deux auteurs, et les robots n'écrivent rien.
-//   partie { id, kind: 'party', by, to, st: 'invite' | 'play' | 'no', rounds: 5 | 10 | 15 | 20, bots: 0..2, level: 0..2, mj: 'id,id…' (mini-jeux connus à la création), map: 'volcan' | 'espace' | 'maison' (absent ou inconnu : volcan), v: 2 = cartes courtes (absent : les cartes de 95 cases d'avant, voir party-cases.js) }
+//   partie { id, kind: 'party', by, to, st: 'invite' | 'play' | 'no', rounds: 5 | 10 | 15 | 20, bots: 0..2, level: 0..2, mj: 'id,id…' (mini-jeux connus à la création), map: 'volcan' | 'espace' | 'maison' (absent ou inconnu : volcan), v: 3 = étoile à 10 pièces (2 : prix qui monte) ; 2 et plus = cartes courtes (absent : les cartes de 95 cases d'avant, voir party-cases.js) }
 //   perso  { id: `${partie}|${w}|perso`, kind: 'party-perso', g, w, h: personnage }   le même pour les deux : celui de l'inviteur gagne, l'autre rechoisit
 //   jeu    { id: `${partie}|${w}|${tranche}`, kind: 'party-jeu', g, w, t: [...], m: [...] }   une tranche = 5 tours ; la tranche 0 contient aussi le tour 0 (dé de l'ordre)
 //            t : mes réponses de chaque tour à la suite, un caractère (0-9a-z) par question : objet, cible, coup de dé, chemin, achat…
@@ -20,7 +20,8 @@ import * as A from './party-anim.js';
 import { HEROS, drawHeros, poseVictoire, prepareHeros } from './party-heros.js';
 
 export const PARTY = { id: 'party', name: 'Duo Party', d: 'Plateau 3D, étoiles et mini-jeux', c1: '#8b5cf6', c2: '#ec4899' };
-const ROUNDS = [5, 10, 15, 20], LEVELS = ['Facile', 'Moyen', 'Difficile'], START = 10, START5 = 15, PRIX = 15, HAUSSE = 5, PREMIERE = 5; // une étoile coûte 15 pièces, puis 5 de plus tous les 5 tours ; en 5 tours, la toute première en coûte 5
+const ROUNDS = [5, 10, 15, 20], LEVELS = ['Facile', 'Moyen', 'Difficile'], START = 10, START5 = 15, PRIX = 10, PRIX_SOLDE = 5, REGLES = 3; // une étoile coûte 10 pièces, et on peut en prendre deux d'un coup dans les derniers tours
+const AVANT = { prix: 15, hausse: 5, premiere: 5, solde: 10 }; // parties d'avant les règles 3 : 15 pièces, 5 de plus tous les 5 tours, la toute première à 5 en 5 tours
 /* ---- cartes : le plan (cases, textes) est toujours là ; le décor n'est chargé qu'à l'ouverture d'une partie sur cette carte */
 const CARTES = new Map(), ANCIENNES = new Map();
 /** Ajoute une carte. `charge(essai)` → promesse du module de décor ; `ile` si le décor est déjà là ; `fin` = la même carte avant sa version courte. */
@@ -138,11 +139,11 @@ export function herosOf(g, get) {
  *   q = objet · cible · numero · case · de · route · etoile · boutique · voleur · mise ; opts = les réponses possibles (`no: 1` : pas permise maintenant)
  */
 export function simulate(g, get, score = botScore) {
-  const C = carteDe(g), { N, SP, BOUT, RATON, BANQUE, DIST } = C, id = g.id, R = roundsOf(g), P = playersOf(g), LV = clamp(g.level | 0, 0, 2), ids = String(g.mj || '').split(',').filter(Boolean), seq = miniSeq(id, ids, R);
+  const C = carteDe(g), { N, SP, BOUT, RATON, BANQUE, DIST } = C, id = g.id, R = roundsOf(g), P = playersOf(g), LV = clamp(g.level | 0, 0, 2), ids = String(g.mj || '').split(',').filter(Boolean), seq = miniSeq(id, ids, R), V3 = g.v >= 3;
   const all = v => Object.fromEntries(P.map(w => [w, typeof v === 'function' ? v(w) : v])), R_ = (...k) => rng([id, ...k].join('|'));
-  const S = { pos: all(SP.depart), coins: all(R === 5 ? START5 : START), stars: all(0), items: all(() => []), star: 0, bank: 0, traps: {}, slow: all(0), prix: R === 5 ? PREMIERE : PRIX, mult: 1, mini: 1 };
+  const S = { pos: all(SP.depart), coins: all(R === 5 ? START5 : START), stars: all(0), items: all(() => []), star: 0, bank: 0, traps: {}, slow: all(0), prix: V3 ? PRIX : R === 5 ? AVANT.premiere : AVANT.prix, mult: 1, mini: 1 };
   const FIN = arret(g, get), st = Object.fromEntries(BONUS.map(k => [k, all(0)])), trail = all(() => []), log = [], used = all(0);
-  let doux = R === 5, plein = PRIX, n = 0, wait = null, order = [...P], duels = [], nbStar = 0, brain = 0, prev = null, rank = [], winner = '', stop = false;
+  let doux = !V3 && R === 5, plein = V3 ? PRIX : AVANT.prix, n = 0, wait = null, order = [...P], duels = [], nbStar = 0, brain = 0, prev = null, rank = [], winner = '', stop = false;
   const others = w => P.filter(x => x !== w), left = w => R - n;
   const snap = () => ({ pos: { ...S.pos }, coins: { ...S.coins }, stars: { ...S.stars }, items: all(w => [...S.items[w]]), star: S.star, bank: S.bank, traps: { ...S.traps }, slow: { ...S.slow }, prix: S.prix, mult: S.mult, mini: S.mini });
   function put(t, o = {}) {
@@ -212,7 +213,7 @@ export function simulate(g, get, score = botScore) {
   }
   function star(w) {
     const at = S.star; if (S.coins[w] < S.prix) return put('etoile', { w, at, ok: -1 });
-    const k = ask(w, 'etoile', [{}, { p: S.prix }, ...(!doux && S.coins[w] >= 2 * S.prix ? [{ p: 2 * S.prix }] : [])]); if (!k) return put('etoile', { w, at, ok: 0 }); // qui a de quoi peut en prendre deux d'un coup
+    const k = ask(w, 'etoile', [{}, { p: S.prix }, ...((V3 ? n > R - lastOf(R) : !doux) && S.coins[w] >= 2 * S.prix ? [{ p: 2 * S.prix }] : [])]); if (!k) return put('etoile', { w, at, ok: 0 }); // deux d'un coup : dans les derniers tours
     pay(w, -S.prix * k); S.stars[w] += k; put('etoile', { w, at, ok: k }); moveStar(at); const up = doux ? { up: plein } : {}; if (doux) { doux = false; S.prix = plein; } put('deplace', { from: at, to: S.star, ...up });
   }
   function shop(w, c) {
@@ -316,7 +317,7 @@ export function simulate(g, get, score = botScore) {
     const r = R_('finale'), L = rankOf(), z = L[L.length - 1], tie = L.filter(x => same(x, z)), w = tie[Math.floor(r() * tie.length)], i = pick(FINALE, r()), x = { w, i, left: R - n + 1 };
     S.mult = 2;
     if (i === 'triple') S.mult = 3;
-    if (i === 'solde') { plein = 10; S.prix = Math.min(S.prix, 10); }
+    if (i === 'solde') { plein = V3 ? PRIX_SOLDE : AVANT.solde; S.prix = Math.min(S.prix, plein); }
     if (i === 'coup') pay(w, 15);
     if (i === 'objets') x.it = Object.fromEntries(P.map(y => [y, gift(y, r)]));
     if (i === 'mini') S.mini = 2;
@@ -347,7 +348,7 @@ export function simulate(g, get, score = botScore) {
     order = [...P].sort((x, y) => v[y] - v[x]); put('ordre', { v, order });
     for (n = 1; n <= FIN.E; n++) {
       for (const w of P) { used[w] = 0; }
-      const up = n > 1 && n % 5 === 1; if (up) S.prix += HAUSSE; put('tour', up ? { up: S.prix } : {}); if (n === R - lastOf(R) + 1) finale();
+      const up = !V3 && n > 1 && n % 5 === 1; if (up) S.prix += AVANT.hausse; put('tour', up ? { up: S.prix } : {}); if (n === R - lastOf(R) + 1) finale();
       for (const w of order) turn(w);
       mini();
     }
@@ -365,7 +366,7 @@ export function simulate(g, get, score = botScore) {
 const BONUS_T = { mini: ['🎮', 'Étoile des mini-jeux', v => `${v} mini-jeu${v > 1 ? 'x' : ''} gagné${v > 1 ? 's' : ''}`], or: ['🪙', 'Étoile du magot', v => `${v} pièces ramassées`], event: ['❓', 'Étoile des surprises', v => `${v} case${v > 1 ? 's' : ''} événement`], poisse: ['🥴', 'Étoile de la poisse', v => `${v} case${v > 1 ? 's' : ''} pourrie${v > 1 ? 's' : ''}`], pas: ['👟', 'Étoile des grands pas', v => `${v} cases parcourues`] };
 const CHANCE_T = { jackpot: ['🪙', '+10'], tous: ['🤑', 'Péage'], donne: ['😇', 'Tournée'], robin: ['🏹', 'Robin'], partage: ['⚖️', 'Partage'], places: ['🔄', 'Échange'], objet: ['🎁', 'Objet'], etoile: ['⭐', 'Étoile'] };
 const BARON_T = { moins: ['💸', '−10'], moitie: ['✂️', 'Moitié'], donne: ['🎈', 'Cadeaux'], depart: ['💨', 'Prout !'], vide: ['🕳️', 'Sac vidé'], impot: ['🏦', 'Impôt'], etoile: ['⭐', '−1 étoile'], rate: ['🧨', 'Raté !'] };
-const FINALE_T = { triple: ['✨', 'Cases ×3', 'Les cases bleues et rouges comptent triple'], solde: ['⭐', 'Soldes', 'Les étoiles ne coûtent plus que 10 pièces'], coup: ['🪙', '+15', '15 pièces de coup de pouce'], objets: ['🎁', 'Objets', 'Un objet pour tout le monde'], mini: ['🎮', 'Jeux ×2', 'Les mini-jeux rapportent le double'] };
+const FINALE_T = { triple: ['✨', 'Cases ×3', 'Les cases bleues et rouges comptent triple'], solde: ['⭐', 'Soldes', 'Les étoiles sont en solde'], coup: ['🪙', '+15', '15 pièces de coup de pouce'], objets: ['🎁', 'Objets', 'Un objet pour tout le monde'], mini: ['🎮', 'Jeux ×2', 'Les mini-jeux rapportent le double'] };
 const EVENT_T = {
   volcan: ['🌋', ['Pluie d\'or !', '10 pièces pour qui l\'a déclenchée, 4 pour les autres'], ['Le volcan éternue !', 'Atterrissage surprise…']], pont: ['🌉', ['Un poisson généreux', 'Il rend 8 pièces perdues'], ['Le pont lâche !', '5 pièces à l\'eau, retour au départ']],
   vague: ['🌊', ['Trésor de la marée', 'La vague apporte 8 pièces'], ['Grosse vague !', '3 cases en arrière']], tornade: ['🌪️', ['', ''], ['Tornade !', 'Tout le monde change de place']],
@@ -465,9 +466,9 @@ function openBoard(api, gid, closed) {
     },
     * tour(e) { active = null; vue(); if (e.n > 1) { stage.flash(`Tour ${e.n}/${sim.R}`, 1200); sfx('go'); yield 1.25; } if (e.up) { say('⭐', `Une étoile coûte maintenant ${e.up} pièces`); yield 1.6; say(); } },
     * finale(e) {
-      vue(); stage.flash(e.left > 1 ? `${e.left} derniers tours !` : 'Dernier tour !', 1700); sfx('boom', .6); say('🌅', 'Ça se corse', 'Les cases bleues et rouges comptent double'); yield 2;
+      vue(); stage.flash(e.left > 1 ? `${e.left} derniers tours !` : 'Dernier tour !', 1700); sfx('boom', .6); say('🌅', 'Ça se corse', 'Les cases bleues et rouges comptent double'); yield 2; if (G().v >= 3) { say('⭐⭐', 'Deux étoiles d\'un coup', `Avec ${2 * PRIX} pièces, tu peux en acheter deux à la fois`); yield 2.4; }
       say('🎡', `${e.w === me ? 'Tu es' : nm(e.w) + ' est'} à la traîne`, 'La roue du coup de pouce !'); suivre(e.w); yield 1.2; say();
-      yield* roue(FINALE_T, Object.keys(FINALE), e.i, ['#ff8a5c', '#ffd9a0']); voir(e); const x = FINALE_T[e.i]; say(x[0], x[1], x[2]); pieces(e); mood(e.w, 'joie', 2); yield 2; say();
+      yield* roue(FINALE_T, Object.keys(FINALE), e.i, ['#ff8a5c', '#ffd9a0']); voir(e); const x = FINALE_T[e.i]; say(x[0], x[1], e.i === 'solde' ? `Une étoile ne coûte plus que ${e.s.prix} pièces` : x[2]); pieces(e); mood(e.w, 'joie', 2); yield 2; say();
     },
     * joueur(e) { rush = rush && bot(e.w); suivre(e.w, .86, .5); if (e.w === me) { stage.flash('À toi !', 900); haptic([8, 40, 8]); sfx('go'); } yield bot(e.w) ? .45 : .6; },
     * objet(e) {
@@ -500,7 +501,7 @@ function openBoard(api, gid, closed) {
     * piege(e) { voir(e); D.nb = null; at[e.w].run = 0; at[e.w].goal = null; const p = [...at[e.w].p]; add(A.DUREE.piege + .8, (u, t, t0) => A.drawPiege(R, { p, t, w: e.by, snap: t - t0 })); sfx('hit'); stage.shake(); mood(e.w, 'triste', 2); say('🪤', 'Clac !', `${e.v} pièces pour ${e.by === me ? 'toi' : nm(e.by)}`); yield .5; pieces(e); yield 1.2; say(); },
     * etoile(e) {
       const w = e.w, a = at[w]; a.run = 0; D.nb = null;
-      if (e.ok < 0) { if (w !== me) return; say('⭐', `Il manque ${pl(sim0(e).prix - e.s.coins[w], 'pièce')}…`, 'La prochaine fois !'); mood(w, 'triste', 1.2); sfx('bad', .5); yield .7; return say(); }
+      if (e.ok < 0) { const c = e.s.coins[w]; suivre(w, .86, .3); say('⭐', w === me ? 'Pas assez de pièces !' : `${nm(w)} n'a pas assez de pièces`, `Une étoile coûte ${e.s.prix} pièces, ${w === me ? 'tu en as' : 'il y en a'} ${c || 'zéro'}`); mood(w, 'triste', bot(w) ? 1 : 2.4); sfx('bad', .5); yield bot(w) ? .9 : 2.4; return say(); }
       if (!e.ok) { say('⭐', V(w, 'laisses l\'étoile', 'laisse l\'étoile')); yield .7; return say(); }
       a.hide = true; D.star = 'non'; const p = [...a.p], k = bot(w) ? .75 : 1; sfx('star'); stage.flash(e.ok > 1 ? '⭐⭐ Deux étoiles !' : '⭐ Étoile !', 1700); if (w === me) haptic([10, 50, 10, 50, 30]); voir(e);
       let u = 0; plan(() => A.camEtoile({ u, p, ry: 0 }), .25); const f = { t0: T, d: 99, f: () => A.sceneEtoile(R, { u, p, w, face: stage.face(w), ry: 0 }) }; fx.push(f); yield* anim(A.DUREE.etoile * k * .85, x => { u = x; }); fx.splice(fx.indexOf(f), 1); a.hide = false; mood(w, 'joie', 1);
@@ -568,7 +569,6 @@ function openBoard(api, gid, closed) {
       stage.flash(e.win.length > 1 ? 'Égalité !' : e.win[0] === me ? 'Victoire !' : `${nm(e.win[0])} gagne !`, 2200); sfx(e.win.includes(me) ? 'win' : 'lose'); if (e.win.includes(me)) haptic([10, 50, 10, 50, 30]); yield 3;
     },
   };
-  const sim0 = e => sim.log[sim.log.indexOf(e) - 1]?.s || e.s;
   function podium() {
     const Q = D.podium, ts = T - Q.t0, o = { t: T, ts, step: Q.step, w: Q.w, e: Q.e, l: Q.l, win: Q.win, players: P.map(w => ({ w, face: stage.face(w), stars: Q.s.stars[w], coins: Q.s.coins[w], rank: Q.rank?.[w], dance: D.roi[w] ? (R, x) => poseVictoire(R, D.roi[w], x) : undefined })) };
     R.env = { ...A.ENV_PODIUM }; R.cam = { near: .5, far: 120, ...A.camPodium(o) };
@@ -606,7 +606,7 @@ function openBoard(api, gid, closed) {
     html('bas', q === 'de' ? `<div class="pt-hint">Touche pour frapper le dé !</div>`
       : q === 'objet' ? `<div class="pt-hint">Touche pour frapper le dé !</div><div class="pt-ou">ou utilise un objet</div><div class="pt-g n${O.length - 1}">${O.slice(1).map((o, i) => it(i + 1, o.id)).join('')}</div>`
       : q === 'route' ? titre('Par où passer ?') + `<div class="pt-g n2">${O.map((o, i) => btn(i, `<i class="fl" data-fl="${i}">➜</i><b>⭐ à ${pl(o.dist, 'case')}</b>`, 'rte')).join('')}</div>`
-      : q === 'etoile' ? titre('⭐ Une étoile !', `Tu as ${D.s.coins[me]} pièces`) + `<div class="pt-g n${O.length}">${btn(1, `<b>Acheter</b><em>${O[1].p}${coin}</em>`, 'or')}${O[2] ? btn(2, `<b>2 étoiles</b><em>${O[2].p}${coin}</em>`, 'or') : ''}${btn(0, '<b>Non merci</b>', 'non')}</div>`
+      : q === 'etoile' ? titre('⭐ Une étoile !', `Elle coûte ${O[1].p} pièces, tu en as ${D.s.coins[me]}`) + `<div class="pt-g n${O.length}">${btn(1, `<b>Acheter</b><em>${O[1].p}${coin}</em>`, 'or')}${O[2] ? btn(2, `<b>2 étoiles</b><em>${O[2].p}${coin}</em>`, 'or') : ''}${btn(0, '<b>Non merci</b>', 'non')}</div>`
       : q === 'boutique' ? titre('🏪 La boutique', `Tu as ${D.s.coins[me]} pièces, un seul objet par passage`) + `<div class="pt-g n2">${O.slice(1).map((o, i) => it(i + 1, o.id, o.p)).join('')}</div>${btn(0, '<b>Rien, merci</b>', 'non')}`
       : q === 'voleur' ? titre('🦝 Raton voleur', '« Je vole pour toi, contre un petit billet »') + `<div class="pt-g n2">${btn(1, `<i>🪙</i><b>Voler des pièces</b><em>5${coin}</em>`, 'obj')}${btn(2, `<i>⭐</i><b>Voler une étoile</b><em>50${coin}</em>`, 'obj')}</div>${btn(0, '<b>Non merci</b>', 'non')}`
       : q === 'cible' ? titre('Qui vises-tu ?') + `<div class="pt-g n${O.length}">${O.map((o, i) => btn(i, jeton(o.w), 'cib')).join('')}</div>`
@@ -811,7 +811,7 @@ function openBoard(api, gid, closed) {
       if (!ILE && sim.log.length) return arrive(); if (attente) { attente = false; html('carte', ''); cut = true; }
       histoire(dt); if (mode !== 'plateau' || stage.closed) return;
       if (D.s) { vivre(dt); hud(); const W = sim.wait, n = cur?.n || 0; const q = active && cur?.t !== 'mini' && !D.star ? DIST[cell(active)][D.s.star] : 0; tickMenu();
-        html('tour', over || !n || scene ? '' : `${sim.fin.tot && n === sim.fin.E ? 'Dernier tour' : `Tour ${Math.min(n, sim.R)}/${sim.R}`}${q ? ` · ⭐ à ${pl(q, 'case')}` : ''}${D.s.bank ? ` · 🏦 ${D.s.bank}` : ''}`);
+        html('tour', over || !n || scene ? '' : `${sim.fin.tot && n === sim.fin.E ? 'Dernier tour' : `Tour ${Math.min(n, sim.R)}/${sim.R}`}${q ? ` · ⭐ ${D.s.prix}${coin} à ${pl(q, 'case')}` : ''}${D.s.bank ? ` · 🏦 ${D.s.bank}` : ''}`);
         if (D.carte && T - D.carteT > 12) D.carte = false; $('.pt-map').hidden = over || !!scene || !n || !!box.carte; $('.pt-map').classList.toggle('on', D.carte); }
       if (scene) scene(); else if (D.s) dessine(dt);
     },
@@ -871,7 +871,7 @@ function openBoard(api, gid, closed) {
 function revanche({ store, uid, me, other, haptic }, g) {
   const M = me(), O = other(M), venue = store.list('games').filter(r => r.kind === 'party' && r.st === 'invite' && r.by === O).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))[0]; haptic([8, 40, 8]);
   if (venue) { store.upsert('games', { id: venue.id, st: 'play' }, { notify: true }); return [venue.id, true]; }
-  const id = uid(); store.upsert('games', { id, kind: 'party', by: M, to: O, st: 'invite', v: 2, rounds: roundsOf(g), bots: g.bots | 0, level: g.level | 0, mj: MINIS.map(m => m.id).join(','), map: carteDe(g).plan.id, rev: g.id }, { notify: true }); return [id, false];
+  const id = uid(); store.upsert('games', { id, kind: 'party', by: M, to: O, st: 'invite', v: REGLES, rounds: roundsOf(g), bots: g.bots | 0, level: g.level | 0, mj: MINIS.map(m => m.id).join(','), map: carteDe(g).plan.id, rev: g.id }, { notify: true }); return [id, false];
 }
 
 /* ================================================================ l'onglet « Jeux » */
@@ -886,10 +886,12 @@ export function createParty(api) {
     const sig = ids.map(i => store.get('games', i)?.updatedAt || 0).join(), c = cache.get(g.id); if (c?.sig === sig) return c.s;
     const s = simulate(g, fresh); cache.set(g.id, { sig, s }); return s;
   }
+  const tropNeuf = g => (g.v | 0) > REGLES; // partie créée par une version de Duo plus récente que celle-ci
   function summary(game) {
     const g = fresh(game.id) || game, M = me(), O = other(M), out = { line: '', mine: false, done: false, winner: null, score: { a: 0, b: 0 }, round: { n: 1, of: roundsOf(g) } };
     if (g.st === 'no') return { ...out, line: `${nameOf(g.to)} ne peut pas jouer` };
     if (g.st === 'invite') return g.to === M ? { ...out, mine: true, line: `${nameOf(g.by)} t'invite · ${titre(g)}` } : { ...out, line: `En attente de ${nameOf(g.to)}…` };
+    if (tropNeuf(g)) return { ...out, mine: true, line: 'Mets Duo à jour pour jouer' };
     const s = etat(g), W = s.wait; out.score = { a: s.s.stars.a, b: s.s.stars.b }; out.round.n = Math.max(1, s.n);
     if (s.done) return { ...out, done: true, winner: s.winner || null, line: s.win.length > 1 ? `Égalité entre ${s.win.map(who).join(' et ')}` : s.winner === M ? `Tu as gagné avec ${pl(s.s.stars[M], 'étoile')} 🏆` : `${who(s.winner)} a gagné avec ${pl(s.s.stars[s.winner], 'étoile')}` };
     const T = `${carteDe(g).plan.e} Tour ${out.round.n}/${s.R} · `;
@@ -904,6 +906,7 @@ export function createParty(api) {
     const M = me(), O = other(M), nb = g.bots | 0, regle = `${titre(g)} · ${roundsOf(g)} tours${nb ? ` · ${nb} robot${nb > 1 ? 's' : ''} (${LEVELS[g.level | 0].toLowerCase()})` : ''}`;
     const hero = (h, p, cls = '') => `<div class="pt-hero ${cls}"><div class="pt-ile"><i>${carteDe(g).plan.e}</i><i>⭐</i><i>🎲</i></div><h2>${h}</h2><p>${p}</p></div>`;
     if (g.st === 'invite') return { key: `inv|${g.id}`, html: hero('Duo Party', regle) + `<div class="pt-inv"><i class="pt-pts big"></i><span><b>Invitation envoyée à ${esc(nameOf(g.to))}</b><small>La partie s'ouvre dès sa réponse</small></span><button type="button" class="pt-x" data-cancel>Annuler</button></div>` };
+    if (tropNeuf(g)) return { key: `neuf|${g.id}`, html: hero('Mets Duo à jour', 'Cette partie utilise les nouvelles règles. Ferme Duo, rouvre-le, puis reviens ici.') + '<button type="button" class="btn ghost block" data-back>Retour aux jeux</button>' };
     const s = etat(g), W = s.wait, vu = lu('vu', g.id);
     if (s.done && !vu) return { key: `cer|${g.id}`, html: hero('La partie est finie !', 'Qui a gagné ? Rendez-vous sur le podium.') + `<button type="button" class="pt-go" data-open-pt>🏆 Voir la cérémonie</button>` };
     if (s.done) return { key: `fin|${g.id}`, html: hero(s.win.length > 1 ? 'Égalité !' : s.winner === M ? 'Tu as gagné !' : `${esc(who(s.winner))} a gagné !`, s.win.length > 1 ? `${esc(s.win.map(who).join(' et '))}, à égalité parfaite` : regle, s.win.includes(M) ? 'win' : 'lose')
@@ -920,7 +923,7 @@ export function createParty(api) {
     store.upsert('games', { id: x.id, st: 'play' }); store.remove('games', g.id); api.open(x.id); toast('C\'est reparti ! 🎲'); return true;
   }
   const redraw = () => { if (!root || !gid) return; const g = fresh(gid); if (g && g.st !== 'no' && !croise(g)) render(root, g); }; // refusée : l'onglet affiche lui-même le message
-  function invite(rounds, bots, level, map) { const id = uid(), to = other(me()); store.upsert('games', { id, kind: 'party', by: me(), to, st: 'invite', v: 2, rounds, bots, level, mj: MINIS.map(m => m.id).join(','), map }, { notify: true }); haptic([8, 40, 8]); return id; }
+  function invite(rounds, bots, level, map) { const id = uid(), to = other(me()); store.upsert('games', { id, kind: 'party', by: me(), to, st: 'invite', v: REGLES, rounds, bots, level, mj: MINIS.map(m => m.id).join(','), map }, { notify: true }); haptic([8, 40, 8]); return id; }
   function onClick(e) {
     const h = s => e.target.closest(s);
     if (h('[data-open-pt]')) { haptic(8); return openBoard(api, gid, () => { last = ''; redraw(); }); }

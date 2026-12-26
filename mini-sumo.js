@@ -1,6 +1,7 @@
 // mini-sumo.js — deux mini-jeux de la Duo Party (contrat : minis.js) : « Sumo des bidons » et « La corde du géant ».
 import { rng, r2, clamp, ease, lerp } from './duel.js';
 import { TEAM, drawPerso, mix, skin } from './gl3d.js';
+import { teinte } from './mini-ciel.js';
 
 /* ================================================================ outils communs aux deux jeux */
 const { sin, cos, PI, hypot, max, min, abs, exp } = Math, TAU = PI * 2, rnd = (a = 1) => (Math.random() - .5) * 2 * a;
@@ -46,8 +47,9 @@ const limb = (R, a, b, w, c) => { const d = [0, 1, 2].map(i => b[i] - a[i]), n =
 const PAPER = ['#ffd23f', '#ff5c8a', '#7c5cff', '#4fd6c2', '#ffffff'];
 
 /* ================================================================ 1. Sumo des bidons */
-const LEV = [3.75, 3.15, 2.6], DROP = [12, 21], SUM = 1.22, COOL = 1.3; // rayons du ring, instants où un anneau tombe, distance de contact, recharge
-const ringR = (t, many) => t < DROP[0] ? LEV[0] : many || t < DROP[1] ? LEV[1] : LEV[2]; // à trois ou quatre, le second anneau reste : il faut de la place
+const LEV = [3.75, 3.15, 2.6], SUM = 1.22, COOL = 1.3; // rayons du ring, distance de contact, recharge
+const chutesRing = seed => { const r = rng(seed + '|ring'), a = 6 + r() * 9; return [a, a + 6 + r() * 5]; }; // instants où un anneau tombe
+const ringR = (t, many, D) => t < D[0] ? LEV[0] : many || t < D[1] ? LEV[1] : LEV[2]; // à trois ou quatre, le second anneau reste : il faut de la place
 const SUNSET = { sky: [.72, .62, .82], ground: [.5, .3, .42], sun: [.66, .52, .38], dir: [.5, 1, .45], fog: '#a765b5', near: 21, far: 40, bg: ['#ffb27d', '#6d45b0'], shadow: 6.5, at: [0, 0, 0] };
 /** Morceau d'anneau plein (dessus, bords) centré sur l'origine. */
 function sector(ri, ro, h, A, N = 6) {
@@ -91,12 +93,13 @@ function bidon(R, o) {
 
 /** Un robot sumo : ses chutes (instants) et son trajet ne dépendent que de la graine ; les humains le bousculent « pour rire », il revient comme un culbuto. */
 function sumoBot(seed, level, w) {
+  const D = chutesRing(seed);
   const r = rng(`${seed}|sumo|${w}|${level}`), n = [4, 2, 1][level] + (r() * [3, 3, 1.5][level] | 0), falls = []; // facile 4 à 6 chutes, moyen 2 à 4, difficile 1 (parfois 2)
   for (let i = 0; i < n; i++) falls.push(3.2 + (i + .1 + r() * .55) * 25 / n);
   const p0 = w === 'c' ? PI : 0, dir = r() < .5 ? -1 : 1, f1 = r() * TAU, f2 = r() * TAU, sp = .5 + level * .12;
   const spot = t => { // place sur le ring ; juste avant une chute, il va faire le malin au bord
-    const a = p0 + dir * .55 * t * sp + .7 * (sin(t * 1.3 * sp + f1) - sin(f1)); let d = ringR(t, true) * (.52 + .16 * sin(t * .9 + f2)); d = lerp(1.9, d, smooth(t / 2.5));
-    const f = falls.find(x => t < x + 1.15 && t > x - 1.5); if (f) d = lerp(d, ringR(f, true) + .1, smooth((t - f + 1.5) / 1.5)); return [sin(a) * d, cos(a) * d];
+    const a = p0 + dir * .55 * t * sp + .7 * (sin(t * 1.3 * sp + f1) - sin(f1)); let d = ringR(t, true, D) * (.52 + .16 * sin(t * .9 + f2)); d = lerp(1.9, d, smooth(t / 2.5));
+    const f = falls.find(x => t < x + 1.15 && t > x - 1.5); if (f) d = lerp(d, ringR(f, true, D) + .1, smooth((t - f + 1.5) / 1.5)); return [sin(a) * d, cos(a) * d];
   };
   return { falls, spot, score: 10 - n, at: t => 10 - falls.filter(x => x <= t).length };
 }
@@ -108,8 +111,8 @@ function sumo(stage, { seed, bots = [] }) {
   const RB = bots.map(o => Object.assign(body(o.w), { rob: sumoBot(seed, o.level, o.w), lv: o.level, x: 0, z: 1.9 * side(o.w), kx: 0, kz: 0, bx: 0, bz: 0 })), ALL = [M, Q, ...RB];
   let P = null, bot = false, clk = 0, last = -1, T = -9, run = false, ran = false, over = false, bumpAt = 0, dashes = 0, pred = 0, hist = [], hype = 0, camX = 0, camZ = 0, camD = 18, joyOn = true;
   const el = joyOn && stage.root.querySelector('.du-joy'); if (el) el.style.display = '';
-  const rim = t => ringR(t, bots.length > 0), drops = bots.length ? DROP.slice(0, 1) : DROP;
-  const K = kit(stage, SUNSET, `<div style="${TOP}">${['a', 'b', ...bots.map(o => o.w)].map((w, i, all) => pill(stage, w, 'n' + w, i, all)).join('')}</div>
+  const DROP = chutesRing(seed), rim = t => ringR(t, bots.length > 0, DROP), drops = bots.length ? DROP.slice(0, 1) : DROP;
+  const K = kit(stage, teinte(SUNSET, seed), `<div style="${TOP}">${['a', 'b', ...bots.map(o => o.w)].map((w, i, all) => pill(stage, w, 'n' + w, i, all)).join('')}</div>
     <button type="button" class="bim" aria-label="Coup de ventre" style="--k:1;position:absolute;right:18px;bottom:calc(env(safe-area-inset-bottom, 0px) + 40px);width:96px;height:96px;border-radius:50%;pointer-events:auto;touch-action:none;display:grid;place-items:center;font-size:15px;font-weight:900;color:#fff;text-shadow:0 2px 4px rgba(0,0,0,.45);
       background:radial-gradient(circle at 50% 35%, rgba(255,255,255,.35), transparent 60%), radial-gradient(closest-side, #ff7a3d 82%, transparent 84%), conic-gradient(#ffe27a calc(var(--k) * 100%), rgba(20,8,40,.5) 0);box-shadow:0 8px 22px rgba(40,10,60,.45);transition:transform .12s"><span style="text-align:center;line-height:1.05"><span style="font-size:34px;display:block">💥</span>BIDON</span></button>
     <div class="tip" style="${TIP};right:124px;text-align:left">Glisse le pouce pour bouger.<br>Bouton ou petit toucher : coup de ventre !</div>`);
@@ -306,12 +309,14 @@ const DUR = 40, STEP = 1 / 120, AIR = .52, HIGH = 1.3, CLEAR = .48, PR = 2.65, A
 const SWEET = { sky: [.72, .74, .88], ground: [.52, .4, .46], sun: [.56, .5, .42], dir: [.4, 1, .5], fog: '#bfe6ff', near: 20, far: 46, bg: ['#58b7ff', '#ffd6ea'], shadow: 5.6, at: [0, 0, 0] };
 /** Tout le parcours de la barre, calculé une fois avec la graine : même angle au même instant des deux côtés. */
 export function plan(seed) {
-  const r = rng(seed + '|saut'), want = [8.6 + r() * 1.6, 21 + r() * 1.5, 34 + r() * 1.5], hi = [13 + r(), 26 + r()].map(x => [x, x + 6.4]);
+  const r = rng(seed + '|saut'), want = [], hi = [], todo = ['r', 'h', 'r', 'h', r() < .5 ? 'r' : 'h'].map(k => [r(), k]).sort((x, y) => x[0] - y[0]);
+  let c = 4.5 + r() * 4; for (const [, k] of todo) { if (k === 'r') { if (c < 36) want.push(c); c += 3.8 + r() * 1.6; } else { const l = 4.6 + r() * 2.6; if (c < 33) hi.push([c + 1.2, c + 1.2 + l]); c += l + 2.4 + r() * 1.4; } } // demi-tours et nattes, dans un ordre et à des moments tirés au sort
+  const v1 = 2.4 + r() * .45, v2 = .17 + r() * .05;
   const N = Math.ceil((DUR + 3) / STEP), TH = new Float64Array(N + 1), rev = [];
   let a = PI, dir = r() < .5 ? -1 : 1, v = 0, turn = -1, k = 0;
   for (let i = 0; i <= N; i++) {
     const t = i * STEP, h = hi.findIndex(x => t > x[0] - 1.2 && t < x[1]); TH[i] = a;
-    const goal = t > DUR ? 0 : h >= 0 ? 3.6 + h * .9 : 2.6 + .2 * t; v += (goal - v) * (t > DUR ? .03 : .0165);
+    const goal = t > DUR ? 0 : h >= 0 ? 3.6 + min(h, 1) * .9 : v1 + v2 * t; v += (goal - v) * (t > DUR ? .03 : .0165);
     // demi-tour : seulement quand la barre va s'arrêter derrière le géant, jamais sur quelqu'un
     if (turn < 0 && k < want.length && t >= want[k] && cos(a + dir * v * TURN / 4) < -.97) { turn = t; rev.push(t); }
     let f = 1; if (turn >= 0) { f = 1 - 2 * (t - turn) / TURN; if (f <= -1) { dir = -dir; turn = -1; k++; f = 1; } }
@@ -341,7 +346,7 @@ function saut(stage, { seed, bots = [] }) {
   const R = stage.R, B = plan(seed), me = stage.me, ot = stage.other, body = w => ({ w, j: -9, c: -9, d: -9, u: -9, o: 0, s: 1, y: 0, sq: 1, seen: -9, landAt: -9 });
   const M = body(me), Q = body(ot), RB = bots.map(o => Object.assign(body(o.w), { rob: sautBot(seed, o.level, o.w, B) })), ALL = [M, Q, ...RB]; let alone = true, T = -9, clk = 0, at = 0, run = false, ran = false, over = 0, buf = -9, hold = null, air = false, passL = 0, passH = 0, nextTalk = 0, prevSide = {}, kick = 0;
   const jr = stage.root.querySelector('.du-joy'); if (jr) jr.style.display = 'none'; // le joystick d'un mini-jeu précédent ne sert pas ici
-  const K = kit(stage, SWEET, `<div style="${TOP}">${['a', 'b', ...bots.map(o => o.w)].map((w, i, all) => pill(stage, w, 'n' + w, i, all)).join('')}</div><div class="tip" style="${TIP}">Touche : tu sautes la canne en sucre.<br>Glisse vers le bas : tu passes sous la natte.</div>`);
+  const K = kit(stage, teinte(SWEET, seed), `<div style="${TOP}">${['a', 'b', ...bots.map(o => o.w)].map((w, i, all) => pill(stage, w, 'n' + w, i, all)).join('')}</div><div class="tip" style="${TIP}">Touche : tu sautes la canne en sucre.<br>Glisse vers le bas : tu passes sous la natte.</div>`);
   const F = R && sparks(R), place = w => [sin(ANG[w]) * PR, 0, cos(ANG[w]) * PR], now = () => T + (performance.now() - at) / 1000;
   const talk = [...B.rev.map(t => [t - 1.1, 'Demi-tour !']), ...B.hi.map(h => [h[0] - 1.3, 'Baisse-toi !']), ...B.hi.map(h => [h[1] + .5, 'Plus vite !'])].sort((x, y) => x[0] - y[0]);
 

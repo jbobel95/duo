@@ -134,7 +134,7 @@ export function createDuel(api) {
       peerKey = p.k;
       if (p.a[0] === mine) outQ = outQ.filter(x => x[0] > p.a[1]);
       if (p.s && p.s[0] === key && (!start || p.s[3] > start.v)) { if (!start && host && opt.pause && !over) pausedAt = now(); start = { k: p.s[0], s: p.s[1], h: p.s[2], v: p.s[3] }; }
-      for (const x of p.q || []) if (x[0] === inN + 1) { inN = x[0]; inbox.push(x); }
+      for (const x of p.q || []) if (x[0] > inN) { inN = x[0]; inbox.push(x); } // jamais « === inN + 1 » : un écran rouvert repart de zéro alors que les numéros continuent
       if (game && p.k === key && p.v) game.recv?.(p.v, age);
       drain();
     }

@@ -3,7 +3,7 @@
 // et on télécharge la nouvelle en arrière-plan (visible au lancement suivant).
 // Les appels à api.github.com ne passent jamais par le cache.
 
-const CACHE = 'duo-v28';
+const CACHE = 'duo-v29';
 const SHELL = [
   './',
   './index.html',
@@ -38,6 +38,11 @@ const SHELL = [
   './mini-sumo.js',
   './mini-corde.js',
   './mini-compte.js',
+  './mini-course.js',
+  './mini-adresse.js',
+  './mini-tete.js',
+  './mini-face.js',
+  './mini-ciel.js',
   './questions.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

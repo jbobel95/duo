@@ -4,6 +4,7 @@
 // Le vainqueur affiché vient toujours de la comparaison des deux mêmes nombres entiers que score().
 import { r2, clamp, lerp, ease, rng } from './duel.js';
 import { drawPerso, TEAM, mix } from './gl3d.js';
+import { teinte } from './mini-ciel.js';
 
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a); // Math.random : décor et particules seulement
 const gauss = r => Math.sqrt(-2 * Math.log(1 - r() * .9999)) * Math.cos(TAU * r()); // hasard « en cloche » à partir d'un rng
@@ -136,7 +137,7 @@ function bunting(R, a, b, n, sag, T) {
    On tape. Chaque coup vaut 5 à 10 selon la régularité, le double pendant « Ho hisse » (deux moments tirés de la graine).
    Avec des robots : chacun pour soi, toutes les cordes tiennent au même anneau, et on s'éloigne de la boue selon son effort. */
 const PULL = 15, LEN = 2.2;
-const hisseOf = seed => { const r = rng('corde' + seed); return [3.6 + r() * 2, 9 + r() * 3]; };
+const hisseOf = seed => { const r = rng('corde' + seed); const a = 2.6 + r() * 4.6; return [a, a + 4.2 + r() * (8.2 - a)]; };
 function cordeBot(seed, level, w) {
   const r = rng(`cordebot${seed}${w}${level}`), H = hisseOf(seed), k = .35, f = r() * TAU;
   const F = t => { t = clamp(t, 0, PULL); return t + H.reduce((s, h) => s + clamp(t - h, 0, LEN), 0) + k * (Math.sin(t * 1.7 + f) - Math.sin(f)); };
@@ -144,6 +145,7 @@ function cordeBot(seed, level, w) {
   return { score, at: t => Math.round(score * F(t) / F(PULL)) };
 }
 function corde(stage, { seed, bots = [] }) {
+  let lum = null;
   const K = kit(stage, 'corde', seed, PULL), { R, me, ot } = K, hisse = hisseOf(seed), crowd = bots.length > 0;
   const g = document.createElement('div'); g.className = 'mc-g'; g.innerHTML = 'Rythme<div><i></i></div><b>×1</b>'; K.q('.mc-bot').appendChild(g);
   const bar = g.querySelector('i'), mult = g.querySelector('b'), glow = K.q('.mc-glow'), Z = 3.3;
@@ -244,7 +246,7 @@ function corde(stage, { seed, bots = [] }) {
     if (!R) return;
     const sway = Math.sin(T * .5) * .15;
     R.cam = crowd ? { pos: [.5 + sway, 8.2, 11.6 + u * .3], look: [0, .4, -.1 + u * .3], fov: his ? 47 : 49 } : { pos: [3.7 + sway, 6.1, 9.9 + u * .35], look: [-.35, .55, .25 + u * .4], fov: his ? 48 : 50 };
-    Object.assign(R.env, { sky: [.62, .68, .85], ground: [.36, .34, .34], sun: [.68, .62, .48], dir: [.6, 1, .35], fog: '#bfe8ff', near: 22, far: 60, bg: ['#4fb4ff', '#d8f3ff'], shadow: 8.5, at: [0, 0, 0] });
+    Object.assign(R.env, lum ||= teinte({ sky: [.62, .68, .85], ground: [.36, .34, .34], sun: [.68, .62, .48], dir: [.6, 1, .35], fog: '#bfe8ff', near: 22, far: 60, bg: ['#4fb4ff', '#d8f3ff'], shadow: 8.5, at: [0, 0, 0] }, seed));
     R.begin(); decor();
     const ends = all.map(o => { const h = puller(o, t), [x, z] = at(o, clamp(o.r - 1, 0, 2)); return h || [x, .1, z]; });
     if (!over || T - resAt < .4) {
@@ -271,8 +273,8 @@ const PTS = x => { const e = Math.abs(x); return e >= 1.01 ? 0 : e <= .03 ? 100 
 const sum5 = r => r.reduce((s, x) => s + PTS(x), 0);
 /** Les cinq trajectoires de la graine : position (-1 à 1) de l'objet i, s secondes après le début de l'essai. */
 function tracks(rand) {
-  const TRY = [2.3, 1.85, 1.5, 1.95, 1.05].map(per => ({ w: TAU / per, side: rand() < .5 ? -1 : 1 }));
-  return (i, s) => { const o = TRY[i], a = Math.max(0, s - GO), f = Math.PI / 2 + o.w * (a + .06 * a * a); return o.side * (i === 3 ? .72 * Math.sin(f) - .28 * Math.sin(3 * f) : Math.sin(f)); }; // le 4e avance par à-coups
+  const jerk = Math.floor(rand() * 5), TRY = [2.3, 1.95, 1.75, 1.45, 1.1].map(per => [rand(), per * (.9 + rand() * .22)]).sort((a, b) => a[0] - b[0]).map(([, per], i) => ({ w: TAU / (i === jerk ? Math.max(1.7, per) : per), side: rand() < .5 ? -1 : 1 })); // vitesses dans le désordre
+  return (i, s) => { const o = TRY[i], a = Math.max(0, s - GO), f = Math.PI / 2 + o.w * (a + .06 * a * a); return o.side * (i === jerk ? .72 * Math.sin(f) - .28 * Math.sin(3 * f) : Math.sin(f)); }; // l'un d'eux avance par à-coups
 }
 /** Un robot vise un passage au centre et se trompe de quelques centièmes de seconde. */
 function stopPlay(seed, level, w) {
@@ -286,6 +288,7 @@ function stopPlay(seed, level, w) {
 }
 function stopBot(seed, level, w) { const p = stopPlay(seed, level, w); return { score: sum5(p.map(x => x.x)), at: t => sum5(p.filter((x, i) => t >= i * SLOT + x.s).map(x => x.x)) }; }
 function stop(stage, { seed, bots = [] }) {
+  let lum = null;
   const K = kit(stage, 'stop', seed, SLOT * 5), { R, me, ot } = K, pos = tracks(rng('stop' + seed)), rand = rng('objets' + seed), kinds = Object.keys(CRIT).map(k => [rand(), k]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   const mine = { r: [], x: 0, x0: 0, at: 0 }, his = { r: [], x: 0, x0: 0, at: 0 }, crowd = bots.length > 0;
   const robots = bots.map((b, i) => ({ w: b.w, r: [], x: 0, x0: 0, at: 0, plan: stopPlay(seed, b.level, b.w), L: { x: bots.length > 1 ? (i ? 1.08 : -1.08) : 0, y: 5.95, z: -.5, s: .46 } })), all = [mine, his, ...robots];
@@ -350,7 +353,7 @@ function stop(stage, { seed, bots = [] }) {
     K.hint(cur > 4 ? '' : mine.r.length > cur ? '' : t < 0 ? 'Touche pour arrêter, pile au milieu !' : tau < GO ? ['Doucement…', 'Plus vite !', 'Encore plus vite !', 'Ça tremble !', 'À FOND !'][cur] : 'STOP ?');
     if (!R) return;
     R.cam = { pos: [Math.sin(T * .4) * .15, 4.7, 13], look: [0, 3, 0], fov: 46 };
-    Object.assign(R.env, { sky: [.66, .6, .9], ground: [.4, .3, .5], sun: [.62, .56, .5], dir: [.35, .9, .8], fog: '#2a1758', near: 30, far: 80, bg: ['#1c1042', '#4a2a8c'], shadow: 6.5, at: [0, 2.6, 0] });
+    Object.assign(R.env, lum ||= teinte({ sky: [.66, .6, .9], ground: [.4, .3, .5], sun: [.62, .56, .5], dir: [.35, .9, .8], fog: '#2a1758', near: 30, far: 80, bg: ['#1c1042', '#4a2a8c'], shadow: 6.5, at: [0, 2.6, 0] }, seed));
     R.begin(); decor(); for (const o of [...robots, his, mine]) lane(o, cur, t); for (const o of robots) K.chip(o, total(o), [o.L.x, o.L.y - .34, o.L.z + .5]); K.drawParts(dt); R.end();
   }
   return {
@@ -378,6 +381,7 @@ function gonflePlay(seed, level, w) {
 }
 function gonfleBot(seed, level, w) { const p = gonflePlay(seed, level, w); return { score: p.reduce((s, x) => s + x.v, 0), at: t => p.reduce((s, x) => s + (t >= x.s ? x.v : 0), 0) }; }
 function gonfle(stage, { seed, bots = [] }) {
+  let lum = null;
   const { cap, len, t0 } = balloons(seed), END = t0[3] + len[3];
   const K = kit(stage, 'gonfle', seed, END), { R, me, ot } = K, mine = { w: me, r: [], s: 0, x: -1.12 }, his = { w: ot, r: [], s: 0, x: 1.12 };
   const robots = bots.map((b, i) => ({ w: b.w, r: [], s: 0, x: bots.length > 1 ? (i ? .95 : -.95) : 0, plan: gonflePlay(seed, b.level, b.w) })), all = [mine, his, ...robots], LOW = -1.3, Z2 = 3.3, SM = .5; // robots : plus petits, sur l'assiette de devant
@@ -477,7 +481,7 @@ function gonfle(stage, { seed, bots = [] }) {
     if (!R) return;
     const tense = cur < 4 ? Math.max(mine.s, his.s) : 0;
     R.cam = robots.length ? { pos: [Math.sin(T * .4) * .2, 3.7, 13.6 - tense * .7], look: [0, 1.9, 0], fov: 49 } : { pos: [Math.sin(T * .4) * .2, 4.1, 12.6 - tense * .7], look: [0, 3.05, 0], fov: 49 };
-    Object.assign(R.env, { sky: [.78, .7, .88], ground: [.5, .38, .46], sun: [.56, .5, .42], dir: [.4, 1, .75], fog: '#ffd9ec', near: 24, far: 60, bg: ['#7cc4ff', '#ffd3e6'], shadow: 7, at: [0, 2, 0] });
+    Object.assign(R.env, lum ||= teinte({ sky: [.78, .7, .88], ground: [.5, .38, .46], sun: [.56, .5, .42], dir: [.4, 1, .75], fog: '#ffd9ec', near: 24, far: 60, bg: ['#7cc4ff', '#ffd3e6'], shadow: 7, at: [0, 2, 0] }, seed));
     R.begin(); decor(); side(his, tags[1]); side(mine, tags[0]); for (const o of robots) small(o);
     // tout le monde a encaissé : un ballon fantôme montre la suite
     if (cur >= 0 && cur < 4 && all.every(o => o.r[cur] !== undefined) && size() < cap[cur]) { const s = size(); R.sprite(R.text('?'), { p: [0, HEAD + rad(s) * 1.1, 1.2], s: .8 + s, bias: 5 }); R.draw(R.ball, { p: [0, HEAD + rad(s) * 1.1, .6], s: [rad(s) * 2, rad(s) * 2.2, rad(s) * 2], c: '#ffffff', a: .35 }); }
